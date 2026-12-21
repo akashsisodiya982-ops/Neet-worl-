@@ -74,6 +74,16 @@ jobs:
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
+          if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          if [ -f app/google-services.json ]; then
+            echo "google-services.json found."
+          else
+            echo "Note: app/google-services.json not present in repo (APK will still build cleanly)."
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -88,17 +98,24 @@ jobs:
       - name: Build Debug APK
         shell: bash
         run: |
+          GRADLE_ARGS=(:app:assembleDebug --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
+          set +e
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             sed -i 's/\r$//' gradlew
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace \
-              -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee /tmp/gradle-build.log
+            RC=${PIPESTATUS[0]}
           else
             echo "gradle-wrapper.jar missing; downloading Gradle 9.3.1..."
             curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
             unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
-            /tmp/gradle-dist/gradle-9.3.1/bin/gradle :app:assembleDebug --no-daemon --stacktrace \
-              -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+            /tmp/gradle-dist/gradle-9.3.1/bin/gradle "${GRADLE_ARGS[@]}" 2>&1 | tee /tmp/gradle-build.log
+            RC=${PIPESTATUS[0]}
+          fi
+          if [ "$RC" -ne 0 ]; then
+            echo "===== EXACT ERROR SUMMARY ====="
+            grep -nE "FAILURE:|What went wrong:|Execution failed|Caused by:|e: |OutOfMemory|Could not|Failed to|Exception:" /tmp/gradle-build.log | head -n 40
+            exit "$RC"
           fi
 
       - name: Upload APK
