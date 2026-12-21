@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Prof. NEET</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="tab_home">Study</string>
+    <string name="tab_books">Books</string>
+    <string name="tab_mentor">Mentor</string>
+    <string name="tab_drill">Drill</string>
+    <string name="tab_notebook">Notebook</string>
+    <string name="cd_prof_avatar">Portrait of Prof. NEET senior mentor</string>
+    <string name="cd_hero_banner">Molecular bonds, leaf veins, and atomic orbital study banner</string>
+    <string name="cd_empty_notebook">Open scholarly notebook with brass pen illustration</string>
+    <string name="cd_attach_image">Attach question or diagram photo</string>
+    <string name="cd_remove_image">Remove attached image</string>
+    <string name="cd_send_message">Send message to Prof. NEET</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_bookmark">Save to revision notebook</string>
+    <string name="cd_delete">Delete item</string>
+    <string name="cd_toggle_mastered">Toggle mastered status</string>
+    <string name="cd_language_switch">Switch teaching language between English and Hinglish</string>
+    <string name="cd_new_session">Start new mentoring session</string>
+    <string name="cd_sessions_drawer">View saved sessions</string>
+    <string name="cd_settings">Open profile and study settings</string>
+    <string name="cd_voice_play">Play voice reading</string>
+    <string name="cd_voice_pause">Pause voice reading</string>
+    <string name="cd_voice_prev">Previous line</string>
+    <string name="cd_voice_next">Next line</string>
+    <string name="cd_voice_mic">Ask cross-question by voice</string>
+</resources>

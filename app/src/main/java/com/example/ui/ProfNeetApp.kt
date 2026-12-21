@@ -1,0 +1,649 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
+import com.example.data.LocalStudyStore
+import com.example.data.NeetSubject
+import com.example.data.ProfNeetAiService
+import com.example.data.TeachingLanguage
+import com.example.ui.components.FormulaVaultSheet
+import com.example.ui.components.RevisionToolkitSheet
+import com.example.ui.screens.DrillScreen
+import com.example.ui.screens.MentorChatScreen
+import com.example.ui.screens.NcertBooksScreen
+import com.example.ui.screens.NotebookScreen
+import com.example.ui.screens.PdfAudioReaderScreen
+import com.example.ui.screens.StudyHomeScreen
+import com.example.viewmodel.DataUiState
+import com.example.viewmodel.MainTab
+import com.example.viewmodel.MasteryViewModel
+import com.example.viewmodel.ProfNeetViewModel
+import com.example.viewmodel.ToolkitTab
+
+private data class NavDestination(
+    val tab: MainTab,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String,
+)
+
+private val Destinations = listOf(
+    NavDestination(
+        tab = MainTab.STUDY,
+        labelRes = R.string.tab_home,
+        selectedIcon = Icons.Rounded.AutoStories,
+        unselectedIcon = Icons.Outlined.AutoStories,
+        testTag = "nav_study",
+    ),
+    NavDestination(
+        tab = MainTab.BOOKS,
+        labelRes = R.string.tab_books,
+        selectedIcon = Icons.AutoMirrored.Rounded.MenuBook,
+        unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
+        testTag = "nav_books",
+    ),
+    NavDestination(
+        tab = MainTab.MENTOR,
+        labelRes = R.string.tab_mentor,
+        selectedIcon = Icons.Rounded.Forum,
+        unselectedIcon = Icons.Outlined.Forum,
+        testTag = "nav_mentor",
+    ),
+    NavDestination(
+        tab = MainTab.DRILL,
+        labelRes = R.string.tab_drill,
+        selectedIcon = Icons.Rounded.Bolt,
+        unselectedIcon = Icons.Outlined.Bolt,
+        testTag = "nav_drill",
+    ),
+    NavDestination(
+        tab = MainTab.NOTEBOOK,
+        labelRes = R.string.tab_notebook,
+        selectedIcon = Icons.Rounded.Bookmarks,
+        unselectedIcon = Icons.Outlined.Bookmarks,
+        testTag = "nav_notebook",
+    ),
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ProfNeetApp() {
+    val context = LocalContext.current
+    val sharedStore = remember(context) { LocalStudyStore(context.applicationContext) }
+
+    val vm: ProfNeetViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                ProfNeetViewModel(
+                    localStore = sharedStore,
+                    aiService = ProfNeetAiService(),
+                )
+            }
+        },
+    )
+    val masteryVm: MasteryViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                MasteryViewModel(localStore = sharedStore)
+            }
+        },
+    )
+
+    val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
+    val profileState by vm.profileState.collectAsStateWithLifecycle()
+    val sessionsState by vm.sessionsState.collectAsStateWithLifecycle()
+    val bookmarksState by vm.bookmarksState.collectAsStateWithLifecycle()
+    val drillHistoryState by vm.drillHistoryState.collectAsStateWithLifecycle()
+    val messages by vm.messages.collectAsStateWithLifecycle()
+    val pendingUserPrompt by vm.pendingUserPrompt.collectAsStateWithLifecycle()
+    val chatSendState by vm.chatSendState.collectAsStateWithLifecycle()
+    val activeLanguage by vm.activeLanguage.collectAsStateWithLifecycle()
+    val activeChapter by vm.activeChapter.collectAsStateWithLifecycle()
+    val activeSubject by vm.activeSubject.collectAsStateWithLifecycle()
+    val drillState by vm.drillState.collectAsStateWithLifecycle()
+    val doubtState by vm.doubtState.collectAsStateWithLifecycle()
+    val openDoubtTrigger by vm.openDoubtModeTrigger.collectAsStateWithLifecycle()
+    val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val chapterPdfs by vm.chapterPdfs.collectAsStateWithLifecycle()
+    val activeReaderChapter by vm.activeReaderChapter.collectAsStateWithLifecycle()
+    val readerLinesState by vm.readerLinesState.collectAsStateWithLifecycle()
+    val lineExplainState by vm.lineExplainState.collectAsStateWithLifecycle()
+    val readerVoiceLanguage by vm.readerVoiceLanguage.collectAsStateWithLifecycle()
+    val professorModeEnabled by vm.professorModeEnabled.collectAsStateWithLifecycle()
+    val professorSettings by vm.professorSettings.collectAsStateWithLifecycle()
+    val readerStudyMode by vm.readerStudyMode.collectAsStateWithLifecycle()
+    val pageAnalysisState by vm.pageAnalysisState.collectAsStateWithLifecycle()
+    val activeConceptIndex by vm.activeConceptIndex.collectAsStateWithLifecycle()
+    val postQuestionState by vm.postQuestionState.collectAsStateWithLifecycle()
+    val translatedLines by vm.translatedLines.collectAsStateWithLifecycle()
+    val isTranslatingLines by vm.isTranslatingLines.collectAsStateWithLifecycle()
+    val cachedExplainIndices by vm.cachedExplainIndices.collectAsStateWithLifecycle()
+    val ocrLineBoxes by vm.ocrLineBoxes.collectAsStateWithLifecycle()
+    val dailyMission by masteryVm.dailyMission.collectAsStateWithLifecycle()
+    val spacedReviews by masteryVm.spacedReviews.collectAsStateWithLifecycle()
+    val mockHistory by masteryVm.mockHistory.collectAsStateWithLifecycle()
+
+    val isInReader = selectedTab == MainTab.BOOKS && activeReaderChapter != null
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showFormulaVault by remember { mutableStateOf(false) }
+    var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
+
+    LaunchedEffect(snackbarMsg) {
+        if (!snackbarMsg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(snackbarMsg.orEmpty())
+            vm.clearSnackbar()
+        }
+    }
+
+    // Back handler closes reader first, or returns secondary tabs to Study home
+    BackHandler(enabled = isInReader || selectedTab != MainTab.STUDY) {
+        if (isInReader) {
+            vm.closeChapterReader()
+        } else {
+            vm.selectTab(MainTab.STUDY)
+        }
+    }
+
+    val profile = (profileState as? DataUiState.Success)?.data
+    val sessions = (sessionsState as? DataUiState.Success)?.data.orEmpty()
+    val bookmarks = (bookmarksState as? DataUiState.Success)?.data.orEmpty()
+    val drillHistory = (drillHistoryState as? DataUiState.Success)?.data.orEmpty()
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (!useRail && !isInReader) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Destinations.forEach { dest ->
+                            val selected = selectedTab == dest.tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { vm.selectTab(dest.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = stringResource(dest.labelRes),
+                                    )
+                                },
+                                label = { Text(stringResource(dest.labelRes)) },
+                                modifier = Modifier.testTag(dest.testTag),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (useRail && !isInReader) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxHeight(),
+                    ) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        Destinations.forEach { dest ->
+                            val selected = selectedTab == dest.tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { vm.selectTab(dest.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = stringResource(dest.labelRes),
+                                    )
+                                },
+                                label = { Text(stringResource(dest.labelRes)) },
+                                modifier = Modifier.testTag(dest.testTag),
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    when (selectedTab) {
+                        MainTab.STUDY -> StudyHomeScreen(
+                            profile = profile,
+                            activeLanguage = activeLanguage,
+                            bookmarksCount = bookmarks.size,
+                            dailyMission = dailyMission,
+                            dueRevisionsCount = spacedReviews.count { it.isDue },
+                            drillAttempts = drillHistory,
+                            mockHistory = mockHistory,
+                            onToggleLanguage = vm::toggleLanguage,
+                            onOpenSettings = { showSettingsSheet = true },
+                            onOpenMentorWithPrompt = { prompt ->
+                                vm.startNewSession()
+                                vm.selectTab(MainTab.MENTOR)
+                                vm.sendMentorMessage(prompt, null)
+                            },
+                            onTeachChapter = vm::teachChapter,
+                            onOpenDoubtSolver = vm::openDoubtSolver,
+                            onOpenDrill = { vm.selectTab(MainTab.DRILL) },
+                            onToggleMissionStep = masteryVm::toggleMissionStep,
+                            onOpenRevisionToolkit = { topic, subj ->
+                                homeToolkitTarget = topic to subj
+                            },
+                            onOpenFormulaVault = { showFormulaVault = true },
+                            onOpenNotebook = { vm.selectTab(MainTab.NOTEBOOK) },
+                        )
+
+                        MainTab.BOOKS -> {
+                            val chapter = activeReaderChapter
+                            if (chapter != null) {
+                                PdfAudioReaderScreen(
+                                    chapter = chapter,
+                                    pdfUriString = chapterPdfs[chapter.id],
+                                    initialPageIndex = vm.getLastPageForChapter(chapter.id),
+                                    voiceLanguage = readerVoiceLanguage,
+                                    professorModeEnabled = professorModeEnabled,
+                                    professorSettings = professorSettings,
+                                    readerStudyMode = readerStudyMode,
+                                    pageAnalysisState = pageAnalysisState,
+                                    activeConceptIndex = activeConceptIndex,
+                                    postQuestionState = postQuestionState,
+                                    translatedLines = translatedLines,
+                                    isTranslatingLines = isTranslatingLines,
+                                    cachedExplainIndices = cachedExplainIndices,
+                                    ocrLineBoxes = ocrLineBoxes,
+                                    linesState = readerLinesState,
+                                    explainState = lineExplainState,
+                                    onBack = vm::closeChapterReader,
+                                    onSelectVoiceLanguage = vm::setReaderVoiceLanguage,
+                                    onToggleProfessorMode = vm::toggleProfessorMode,
+                                    onSelectStudyMode = vm::setReaderStudyMode,
+                                    onSelectConcept = vm::selectConcept,
+                                    onReanalyzePage = vm::analyzeCurrentPageStructure,
+                                    onSubmitPostQuestion = vm::submitPostQuestionAnswer,
+                                    onRevealPostQuestion = vm::revealPostQuestionAnswer,
+                                    onBookmarkConcept = vm::bookmarkConceptSegment,
+                                    onSaveProfessorSettings = vm::updateProfessorSettings,
+                                    onTranslatePage = vm::translateCurrentLines,
+                                    onAttachPdf = vm::attachPdfToChapter,
+                                    onSaveLastPage = vm::saveLastPageForChapter,
+                                    onExtractPdfPage = vm::loadLinesFromPdfPage,
+                                    onLoadGuidedLines = vm::loadGuidedChapterLines,
+                                    onExplainLine = vm::explainReaderLine,
+                                    onBookmarkExplanation = vm::bookmarkLineExplanation,
+                                    onShowMessage = vm::showMessage,
+                                    activeLanguage = activeLanguage,
+                                    masteryVm = masteryVm,
+                                    onSaveBookmark = { title, subj, ch, kind, body, trick ->
+                                        vm.saveCustomBookmark(title, subj, ch, kind, body, null, trick)
+                                    },
+                                )
+                            } else {
+                                NcertBooksScreen(
+                                    chapterPdfs = chapterPdfs,
+                                    activeLanguage = activeLanguage,
+                                    onAttachPdf = vm::attachPdfToChapter,
+                                    onOpenChapterReader = vm::openChapterReader,
+                                    onShowMessage = vm::showMessage,
+                                )
+                            }
+                        }
+
+                        MainTab.MENTOR -> MentorChatScreen(
+                            messages = messages,
+                            sessions = sessions,
+                            pendingUserPrompt = pendingUserPrompt,
+                            chatSendState = chatSendState,
+                            activeLanguage = activeLanguage,
+                            activeChapter = activeChapter,
+                            activeSubject = activeSubject,
+                            onToggleLanguage = vm::toggleLanguage,
+                            onSendMessage = vm::sendMentorMessage,
+                            onNewSession = { vm.startNewSession() },
+                            onSelectSession = vm::openSession,
+                            onDeleteSession = vm::deleteSession,
+                            onSaveReplyBookmark = { title, subj, ch, kind, content ->
+                                vm.saveCustomBookmark(title, subj, ch, kind, content, null, null)
+                            },
+                        )
+
+                        MainTab.DRILL -> DrillScreen(
+                            drillState = drillState,
+                            doubtState = doubtState,
+                            openDoubtModeTrigger = openDoubtTrigger,
+                            onConsumeDoubtModeTrigger = vm::consumeDoubtModeTrigger,
+                            onGenerateDrill = vm::generateDrill,
+                            onSubmitDrillAnswer = vm::submitDrillAnswer,
+                            onBookmarkDrill = vm::bookmarkCurrentDrill,
+                            onSolveDoubt = vm::solveDoubt,
+                            onBookmarkDoubt = vm::bookmarkDoubtResult,
+                            activeLanguage = activeLanguage,
+                            masteryVm = masteryVm,
+                            onShowMessage = vm::showMessage,
+                        )
+
+                        MainTab.NOTEBOOK -> NotebookScreen(
+                            bookmarks = bookmarks,
+                            drillAttempts = drillHistory,
+                            spacedReviews = spacedReviews,
+                            onToggleMastered = vm::toggleBookmarkMastered,
+                            onDeleteBookmark = vm::deleteBookmark,
+                            onAddCustomBookmark = vm::saveCustomBookmark,
+                            onGradeSpacedReview = masteryVm::gradeSpacedItem,
+                            onTagErrorCategory = masteryVm::tagErrorCategory,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSettingsSheet) {
+        val targetYear = profile?.targetYear ?: 2027L
+        ModalBottomSheet(
+            onDismissRequest = { showSettingsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = profile?.displayName ?: "Future Doctor",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                    Text(
+                        text = "Direct-use testing mode • Saved locally on device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "APP & AI STUDY MEDIUM (LOCKED)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Set once — all study material, NCERT PDFs, AI explanations & voice follow this medium automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            TeachingLanguage.entries.forEach { lang ->
+                                FilterChip(
+                                    selected = activeLanguage == lang,
+                                    onClick = { vm.setLanguage(lang) },
+                                    label = { Text(lang.displayLabel) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Lock AI language always",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Never switches away from ${activeLanguage.displayLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = professorSettings.lockLanguage,
+                                onCheckedChange = { vm.updateProfessorSettings(professorSettings.copy(lockLanguage = it)) },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Read book only (No explain)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Audio reads pages continuously; cross-questions still work",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = professorSettings.voiceReadOnly,
+                                onCheckedChange = { vm.updateProfessorSettings(professorSettings.copy(voiceReadOnly = it)) },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Auto-sync open PDF page",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Connects AI voice live as you flip pages",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = professorSettings.autoSyncPdfPage,
+                                onCheckedChange = { vm.updateProfessorSettings(professorSettings.copy(autoSyncPdfPage = it)) },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Pause after each line (for doubts)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Stops Audio AI on each line so you can ask doubts anytime",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = professorSettings.pauseAfterEachLine,
+                                onCheckedChange = { vm.updateProfessorSettings(professorSettings.copy(pauseAfterEachLine = it)) },
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TARGET EXAM",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "NEET-UG $targetYear",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        IconButton(onClick = { vm.updateTargetYear(targetYear - 1L) }) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Decrease target year")
+                        }
+                        IconButton(onClick = { vm.updateTargetYear(targetYear + 1L) }) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Increase target year")
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
+                        vm.clearAllTestData()
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp)
+                        .testTag("clear_local_data_button"),
+                ) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Reset Local Test Data")
+                }
+            }
+        }
+    }
+
+    val toolkitTarget = homeToolkitTarget
+    if (toolkitTarget != null) {
+        RevisionToolkitSheet(
+            topicTitle = toolkitTarget.first,
+            subject = toolkitTarget.second,
+            pageLines = emptyList(),
+            activeLineText = "",
+            activeLanguage = activeLanguage,
+            initialTab = ToolkitTab.FLOWCHART,
+            masteryVm = masteryVm,
+            onJumpToLine = null,
+            onSaveToNotebook = { title, subj, ch, kind, body, trick ->
+                vm.saveCustomBookmark(title, subj, ch, kind, body, null, trick)
+            },
+            onShowMessage = vm::showMessage,
+            onDismiss = { homeToolkitTarget = null },
+        )
+    }
+
+    if (showFormulaVault) {
+        FormulaVaultSheet(
+            activeLanguage = activeLanguage,
+            masteryVm = masteryVm,
+            onShowMessage = vm::showMessage,
+            onDismiss = { showFormulaVault = false },
+        )
+    }
+}

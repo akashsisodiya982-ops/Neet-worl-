@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLanguage(lang) {
+      return lang in ['ENGLISH', 'HINGLISH'];
+    }
+
+    function isValidSubject(subject) {
+      return subject in ['PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'GENERAL'];
+    }
+
+    function isValidCoreSubject(subject) {
+      return subject in ['PHYSICS', 'CHEMISTRY', 'BIOLOGY'];
+    }
+
+    function isValidBookmarkKind(kind) {
+      return kind in ['TRAP', 'SHORTCUT', 'CONCEPT', 'DOUBT'];
+    }
+
+    function isValidQuestionType(qType) {
+      return qType in ['MCQ', 'ASSERTION_REASON', 'STATEMENT'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidLanguage(data.preferredLanguage) &&
+             data.targetYear is int && data.targetYear >= 2025 && data.targetYear <= 2035 &&
+             data.questionsSolved is int && data.questionsSolved >= 0 && data.questionsSolved <= 1000000 &&
+             data.correctAnswers is int && data.correctAnswers >= 0 && data.correctAnswers <= data.questionsSolved &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 100000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudySession(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             isValidSubject(data.subject) &&
+             data.chapter is string && data.chapter.size() <= 120 &&
+             isValidLanguage(data.language) &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 500 &&
+             data.lastPreview is string && data.lastPreview.size() <= 240 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSessionMessage(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.role in ['USER', 'MODEL'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 20000 &&
+             data.hasImage is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidRevisionBookmark(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             isValidSubject(data.subject) &&
+             data.chapter is string && data.chapter.size() <= 120 &&
+             isValidBookmarkKind(data.kind) &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 16000 &&
+             (!('ncertRef' in data) || (data.ncertRef is string && data.ncertRef.size() <= 200)) &&
+             (!('trick' in data) || (data.trick is string && data.trick.size() <= 2000)) &&
+             data.mastered is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDrillAttempt(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidCoreSubject(data.subject) &&
+             data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 120 &&
+             isValidQuestionType(data.questionType) &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 2000 &&
+             data.selectedOption is string && data.selectedOption.size() >= 1 && data.selectedOption.size() <= 40 &&
+             data.correctOption is string && data.correctOption.size() >= 1 && data.correctOption.size() <= 40 &&
+             data.correct is bool &&
+             data.trapNote is string && data.trapNote.size() <= 1000 &&
+             data.shortcut is string && data.shortcut.size() <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'targetYear', 'questionsSolved', 'correctAnswers', 'currentStreak', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'preferredLanguage', 'targetYear', 'questionsSolved', 'correctAnswers', 'currentStreak', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidUserProfile(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'targetYear', 'questionsSolved', 'correctAnswers', 'currentStreak', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'chapter', 'language', 'messageCount', 'lastPreview', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'chapter', 'language', 'messageCount', 'lastPreview', 'createdAt', 'updatedAt']) &&
+                         isValidStudySession(incoming());
+
+        allow update: if isValidStudySession(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'chapter', 'language', 'messageCount', 'lastPreview', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(sessionId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)) &&
+                           incoming().keys().hasAll(['userId', 'role', 'text', 'hasImage', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'role', 'text', 'hasImage', 'createdAt']) &&
+                           isValidSessionMessage(incoming());
+
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'chapter', 'kind', 'content', 'mastered', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'chapter', 'kind', 'content', 'ncertRef', 'trick', 'mastered', 'createdAt', 'updatedAt']) &&
+                         isValidRevisionBookmark(incoming());
+
+        allow update: if isValidRevisionBookmark(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'chapter', 'kind', 'content', 'ncertRef', 'trick', 'mastered', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      match /drillAttempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(attemptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(attemptId) &&
+                         incoming().keys().hasAll(['userId', 'subject', 'chapter', 'questionType', 'questionText', 'selectedOption', 'correctOption', 'correct', 'trapNote', 'shortcut', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'subject', 'chapter', 'questionType', 'questionText', 'selectedOption', 'correctOption', 'correct', 'trapNote', 'shortcut', 'createdAt']) &&
+                         isValidDrillAttempt(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(attemptId);
+      }
+    }
+  }
+}

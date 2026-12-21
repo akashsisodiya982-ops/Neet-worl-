@@ -1,0 +1,6 @@
+{
+  "name": "Prof. NEET",
+  "description": "Senior NEET-UG AI Professor for Physics, Chemistry, and Biology with NCERT-anchored explanations, trap detection, 10-second shortcuts, interactive drills, and synced revision notebooks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

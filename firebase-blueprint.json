@@ -1,0 +1,262 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile, language preference, and aggregate NEET-UG study progress.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["ENGLISH", "HINGLISH"],
+          "description": "Teaching language preference for Prof. NEET."
+        },
+        "targetYear": {
+          "type": "integer",
+          "description": "Target NEET-UG exam year (2025-2035)."
+        },
+        "questionsSolved": {
+          "type": "integer",
+          "description": "Total drill questions attempted."
+        },
+        "correctAnswers": {
+          "type": "integer",
+          "description": "Total drill questions answered correctly."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive correct answer streak."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "targetYear", "questionsSolved", "correctAnswers", "currentStreak", "createdAt", "updatedAt"]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "A saved multi-turn mentoring conversation with Prof. NEET.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Concise topic or doubt title."
+        },
+        "subject": {
+          "type": "string",
+          "enum": ["PHYSICS", "CHEMISTRY", "BIOLOGY", "GENERAL"],
+          "description": "NEET subject category."
+        },
+        "chapter": {
+          "type": "string",
+          "description": "NCERT chapter name."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["ENGLISH", "HINGLISH"],
+          "description": "Session teaching language."
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Number of messages stored in this session."
+        },
+        "lastPreview": {
+          "type": "string",
+          "description": "Short preview snippet of the latest message."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "title", "subject", "chapter", "language", "messageCount", "lastPreview", "createdAt", "updatedAt"]
+    },
+    "SessionMessage": {
+      "title": "SessionMessage",
+      "description": "Single student or professor message inside a mentoring session.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["USER", "MODEL"],
+          "description": "Author role."
+        },
+        "text": {
+          "type": "string",
+          "description": "Message body."
+        },
+        "hasImage": {
+          "type": "boolean",
+          "description": "Whether the student attached a question or diagram photo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Message timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "role", "text", "hasImage", "createdAt"]
+    },
+    "RevisionBookmark": {
+      "title": "RevisionBookmark",
+      "description": "Saved concept, NCERT trap, 10-second shortcut, or doubt breakdown for revision.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Bookmark heading."
+        },
+        "subject": {
+          "type": "string",
+          "enum": ["PHYSICS", "CHEMISTRY", "BIOLOGY", "GENERAL"],
+          "description": "NEET subject category."
+        },
+        "chapter": {
+          "type": "string",
+          "description": "NCERT chapter reference."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["TRAP", "SHORTCUT", "CONCEPT", "DOUBT"],
+          "description": "Revision item category."
+        },
+        "content": {
+          "type": "string",
+          "description": "Detailed explanation or note."
+        },
+        "ncertRef": {
+          "type": "string",
+          "description": "Optional NCERT textbook reference."
+        },
+        "trick": {
+          "type": "string",
+          "description": "Optional 10-second exam-hall shortcut."
+        },
+        "mastered": {
+          "type": "boolean",
+          "description": "Whether the student marked this item mastered."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "title", "subject", "chapter", "kind", "content", "mastered", "createdAt", "updatedAt"]
+    },
+    "DrillAttempt": {
+      "title": "DrillAttempt",
+      "description": "Recorded attempt on a NEET-level MCQ, Assertion-Reason, or Statement question.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "subject": {
+          "type": "string",
+          "enum": ["PHYSICS", "CHEMISTRY", "BIOLOGY"],
+          "description": "NEET subject."
+        },
+        "chapter": {
+          "type": "string",
+          "description": "NCERT chapter name."
+        },
+        "questionType": {
+          "type": "string",
+          "enum": ["MCQ", "ASSERTION_REASON", "STATEMENT"],
+          "description": "Question format."
+        },
+        "questionText": {
+          "type": "string",
+          "description": "Question stem."
+        },
+        "selectedOption": {
+          "type": "string",
+          "description": "Option label selected by student."
+        },
+        "correctOption": {
+          "type": "string",
+          "description": "Correct option label."
+        },
+        "correct": {
+          "type": "boolean",
+          "description": "Whether the student answered correctly."
+        },
+        "trapNote": {
+          "type": "string",
+          "description": "Examiner trap warning."
+        },
+        "shortcut": {
+          "type": "string",
+          "description": "10-second elimination trick."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Attempt timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "subject", "chapter", "questionType", "questionText", "selectedOption", "correctOption", "correct", "trapNote", "shortcut", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student profile and aggregate NEET study metrics."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Saved Prof. NEET mentoring chat sessions."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SessionMessage" },
+      "description": "Conversation messages belonging to a mentoring session."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/RevisionBookmark" },
+      "description": "Bookmarked NCERT traps, 10-second shortcuts, concepts, and doubts."
+    },
+    "/users/{userId}/drillAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/DrillAttempt" },
+      "description": "History of solved NEET practice drill attempts."
+    }
+  }
+}
