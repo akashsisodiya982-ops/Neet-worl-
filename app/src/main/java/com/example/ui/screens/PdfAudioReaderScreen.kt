@@ -111,19 +111,24 @@ import com.example.data.ReaderStudyMode
 import com.example.data.ReaderVoiceLanguage
 import com.example.data.TeachingLanguage
 import com.example.ui.components.ConceptBlockCard
+import com.example.ui.components.PassageStudySheet
 import com.example.ui.components.PinnedPdfBookViewer
 import com.example.ui.components.ProfessorSettingsSheet
 import com.example.ui.components.ReaderLanguagePickerSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.util.NeetVoiceEngine
+import com.example.util.PassageSelectionMode
 import com.example.util.PdfLineBox
 import com.example.util.ReaderVoiceCommand
+import com.example.util.extractTextFromPdfPageRange
 import com.example.util.parseReaderVoiceCommand
 import com.example.util.renderPdfPage
 import com.example.viewmodel.LineExplainUiState
 import com.example.viewmodel.MasteryViewModel
 import com.example.viewmodel.PageAnalysisUiState
+import com.example.viewmodel.PassageExplainUiState
 import com.example.viewmodel.PostQuestionUiState
+import com.example.viewmodel.ProfNeetViewModel
 import com.example.viewmodel.ReaderLinesUiState
 import com.example.viewmodel.ToolkitTab
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +173,7 @@ fun PdfAudioReaderScreen(
     ocrLineBoxes: List<PdfLineBox> = emptyList(),
     activeLanguage: TeachingLanguage = TeachingLanguage.ENGLISH,
     masteryVm: MasteryViewModel? = null,
+    readerVm: ProfNeetViewModel? = null,
     onSaveBookmark: (String, NeetSubject, String, BookmarkKind, String, String?) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     val context = LocalContext.current
@@ -203,6 +209,36 @@ fun PdfAudioReaderScreen(
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var toolkitTabToOpen by remember { mutableStateOf<ToolkitTab?>(null) }
+
+    // Manual PDF passage / paragraph / page-range selection state
+    var showPassageStudySheet by remember { mutableStateOf(false) }
+    var passageMode by remember { mutableStateOf(PassageSelectionMode.LINES) }
+    var selStartLine by remember(chapter.id, currentPageIndex) { mutableIntStateOf(0) }
+    var selEndLine by remember(chapter.id, currentPageIndex) { mutableIntStateOf(0) }
+    var isRangePickMode by remember { mutableStateOf(false) }
+    var rangePickStart by remember { mutableStateOf<Int?>(null) }
+    var selFromPage by remember(chapter.id) { mutableIntStateOf(initialPageIndex + 1) }
+    var selToPage by remember(chapter.id) { mutableIntStateOf(initialPageIndex + 1) }
+    var rangeExtractedText by remember(chapter.id) { mutableStateOf("") }
+    var rangeExtractedScope by remember(chapter.id) { mutableStateOf("") }
+    var isExtractingRange by remember { mutableStateOf(false) }
+    var extractProgressText by remember { mutableStateOf("") }
+
+    val passageExplainState: PassageExplainUiState = if (readerVm != null) {
+        readerVm.passageExplainState.collectAsStateWithLifecycle().value
+    } else {
+        PassageExplainUiState.Idle
+    }
+    val passageChatMessages = if (readerVm != null) {
+        readerVm.passageChatMessages.collectAsStateWithLifecycle().value
+    } else {
+        emptyList()
+    }
+    val passageChatBusy = if (readerVm != null) {
+        readerVm.passageChatBusy.collectAsStateWithLifecycle().value
+    } else {
+        false
+    }
 
     fun stopPlayback() {
         playbackToken++
@@ -461,6 +497,41 @@ fun PdfAudioReaderScreen(
                 onSubmitPostQuestion(pendingVoiceConceptIndex, spoken) { feedbackSpoken, resolvedLang ->
                     if (reqToken == playbackToken) {
                         voiceEngine.speakExplanation(feedbackSpoken, resolvedLang)
+                    }
+                }
+            }
+        }
+    }
+
+    val passageVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull().orEmpty().trim()
+            if (spoken.isNotBlank() && readerVm != null) {
+                val activeReadyLines = (linesState as? ReaderLinesUiState.Ready)?.lines.orEmpty()
+                val textToUse = when (passageMode) {
+                    PassageSelectionMode.PAGE_RANGE -> rangeExtractedText
+                    PassageSelectionMode.FULL_PAGE -> activeReadyLines.joinToString("\n")
+                    PassageSelectionMode.LINES -> {
+                        if (activeReadyLines.isEmpty()) ""
+                        else activeReadyLines.subList(
+                            selStartLine.coerceIn(0, activeReadyLines.lastIndex),
+                            selEndLine.coerceIn(selStartLine.coerceIn(0, activeReadyLines.lastIndex), activeReadyLines.lastIndex) + 1,
+                        ).joinToString("\n")
+                    }
+                }
+                val scopeToUse = when (passageMode) {
+                    PassageSelectionMode.PAGE_RANGE -> rangeExtractedScope.ifBlank { "Pages $selFromPage–$selToPage" }
+                    PassageSelectionMode.FULL_PAGE -> "Full Page ${currentPageIndex + 1}"
+                    PassageSelectionMode.LINES -> "Lines ${selStartLine + 1}–${selEndLine + 1} (Page ${currentPageIndex + 1})"
+                }
+                stopPlayback()
+                val reqToken = playbackToken
+                readerVm.sendPassageChatMessage(scopeToUse, textToUse, spoken) { reply, resolvedLang ->
+                    if (reqToken == playbackToken) {
+                        voiceEngine.speakExplanation(reply, resolvedLang)
                     }
                 }
             }
@@ -804,10 +875,55 @@ fun PdfAudioReaderScreen(
                     isLoadingLines = linesState is ReaderLinesUiState.Loading,
                     fillHeightMode = fillHeight,
                     isPausedForDoubt = pinnedDoubtLineIndex != null && !isSpeaking,
+                    selectedRange = if ((showPassageStudySheet || isRangePickMode) && readyLines.isNotEmpty() && passageMode != PassageSelectionMode.PAGE_RANGE) {
+                        if (passageMode == PassageSelectionMode.FULL_PAGE) {
+                            0..readyLines.lastIndex
+                        } else {
+                            val s = selStartLine.coerceIn(0, readyLines.lastIndex)
+                            val e = selEndLine.coerceIn(s, readyLines.lastIndex)
+                            s..e
+                        }
+                    } else null,
+                    isRangePickMode = isRangePickMode,
+                    rangePickStart = rangePickStart,
+                    onOpenSelectStudy = {
+                        stopPlayback()
+                        if (readyLines.isNotEmpty()) {
+                            val defaultEnd = (selStartLine + 3).coerceAtMost(readyLines.lastIndex)
+                            if (selEndLine == 0 && readyLines.size > 1) selEndLine = defaultEnd
+                            selFromPage = currentPageIndex + 1
+                            selToPage = currentPageIndex + 1
+                            showPassageStudySheet = true
+                        } else if (renderedBitmap != null) {
+                            onShowMessage("Scanning page lines first so you can select...")
+                            onExtractPdfPage(renderedBitmap!!, chapter.title, currentPageIndex + 1)
+                            selFromPage = currentPageIndex + 1
+                            selToPage = currentPageIndex + 1
+                            showPassageStudySheet = true
+                        } else {
+                            onShowMessage("Attach a PDF or tap Start Guide first.")
+                        }
+                    },
                     onTapLine = { tappedIdx ->
                         if (readyLines.isNotEmpty()) {
-                            pauseAndAskOnLine(tappedIdx, readyLines.size, requestFocus = true)
-                            onShowMessage("Stopped on Line ${tappedIdx + 1} — ask your doubt below!")
+                            if (isRangePickMode) {
+                                val start = rangePickStart
+                                if (start == null) {
+                                    rangePickStart = tappedIdx
+                                    selStartLine = tappedIdx
+                                    selEndLine = tappedIdx
+                                } else {
+                                    selStartLine = minOf(start, tappedIdx)
+                                    selEndLine = maxOf(start, tappedIdx)
+                                    rangePickStart = null
+                                    isRangePickMode = false
+                                    passageMode = PassageSelectionMode.LINES
+                                    showPassageStudySheet = true
+                                }
+                            } else {
+                                pauseAndAskOnLine(tappedIdx, readyLines.size, requestFocus = true)
+                                onShowMessage("Stopped on Line ${tappedIdx + 1} — ask your doubt below!")
+                            }
                         }
                     },
                     onPreviousPage = {
@@ -2018,6 +2134,142 @@ fun PdfAudioReaderScreen(
             onSaveToNotebook = onSaveBookmark,
             onShowMessage = onShowMessage,
             onDismiss = { toolkitTabToOpen = null },
+        )
+    }
+
+    if (showPassageStudySheet && readerVm != null) {
+        val safeStart = if (readyLines.isEmpty()) 0 else selStartLine.coerceIn(0, readyLines.lastIndex)
+        val safeEnd = if (readyLines.isEmpty()) 0 else selEndLine.coerceIn(safeStart, readyLines.lastIndex)
+        val computedScope = when (passageMode) {
+            PassageSelectionMode.PAGE_RANGE -> rangeExtractedScope.ifBlank { "Pages $selFromPage–$selToPage" }
+            PassageSelectionMode.FULL_PAGE -> "Full Page ${currentPageIndex + 1}"
+            PassageSelectionMode.LINES -> if (readyLines.isEmpty()) "No lines loaded" else "Lines ${safeStart + 1}–${safeEnd + 1} (Page ${currentPageIndex + 1})"
+        }
+        val computedText = when (passageMode) {
+            PassageSelectionMode.PAGE_RANGE -> rangeExtractedText
+            PassageSelectionMode.FULL_PAGE -> readyLines.joinToString("\n")
+            PassageSelectionMode.LINES -> if (readyLines.isEmpty()) "" else readyLines.subList(safeStart, safeEnd + 1).joinToString("\n")
+        }
+
+        PassageStudySheet(
+            mode = passageMode,
+            onSelectMode = { nextMode ->
+                passageMode = nextMode
+                if (nextMode == PassageSelectionMode.FULL_PAGE && readyLines.isNotEmpty()) {
+                    selStartLine = 0
+                    selEndLine = readyLines.lastIndex
+                }
+            },
+            hasAttachedPdf = !pdfUriString.isNullOrBlank(),
+            totalLinesOnPage = readyLines.size,
+            startLineIndex = safeStart,
+            endLineIndex = safeEnd,
+            onChangeLineRange = { s, e ->
+                selStartLine = s
+                selEndLine = e
+            },
+            onStartVisualPickOnPdf = {
+                showPassageStudySheet = false
+                isRangePickMode = true
+                rangePickStart = null
+                onShowMessage("Tap START line, then END line on the PDF page!")
+            },
+            currentPageNumber = currentPageIndex + 1,
+            totalPages = totalPages.coerceAtLeast(1),
+            fromPageNumber = selFromPage,
+            toPageNumber = selToPage,
+            onChangePageRange = { f, t ->
+                selFromPage = f
+                selToPage = t
+            },
+            isExtractingRange = isExtractingRange,
+            extractProgressText = extractProgressText,
+            onExtractPageRange = {
+                val uriStr = pdfUriString
+                if (!uriStr.isNullOrBlank()) {
+                    scope.launch {
+                        isExtractingRange = true
+                        extractProgressText = "Scanning pages..."
+                        try {
+                            val res = extractTextFromPdfPageRange(
+                                context = context,
+                                uri = uriStr.toUri(),
+                                fromPageIndex = (selFromPage - 1).coerceAtLeast(0),
+                                toPageIndex = (selToPage - 1).coerceAtLeast(0),
+                                preferHindi = voiceLanguage.bcp47Tag.startsWith("hi", ignoreCase = true),
+                                onProgress = { done, total ->
+                                    extractProgressText = "Scanning page $done/$total..."
+                                },
+                            )
+                            rangeExtractedScope = res.scopeLabel
+                            rangeExtractedText = res.text
+                            readerVm.clearPassageStudyState()
+                            if (res.text.isBlank()) {
+                                onShowMessage("No readable text found in ${res.scopeLabel}.")
+                            } else {
+                                onShowMessage("Loaded ${res.scopeLabel} (${res.lineCount} lines) — ready to Read & Explain!")
+                            }
+                        } catch (e: Exception) {
+                            onShowMessage("Failed to scan page range: ${e.localizedMessage ?: "error"}")
+                        } finally {
+                            isExtractingRange = false
+                            extractProgressText = ""
+                        }
+                    }
+                }
+            },
+            selectedScopeLabel = computedScope,
+            selectedText = computedText,
+            isSpeaking = isSpeaking,
+            voiceLanguage = voiceLanguage,
+            explainState = passageExplainState,
+            chatMessages = passageChatMessages,
+            chatBusy = passageChatBusy,
+            onReadAllSelected = {
+                if (computedText.isNotBlank()) {
+                    stopPlayback()
+                    voiceEngine.speakExplanation(computedText, voiceLanguage)
+                }
+            },
+            onStopAudio = { stopPlayback() },
+            onExplainSelected = {
+                if (computedText.isNotBlank()) {
+                    stopPlayback()
+                    val reqToken = playbackToken
+                    readerVm.explainSelectedPassage(computedScope, computedText) { spoken, resolvedLang ->
+                        if (reqToken == playbackToken) {
+                            voiceEngine.speakExplanation(spoken, resolvedLang)
+                        }
+                    }
+                }
+            },
+            onBookmarkExplanation = { readerVm.bookmarkPassageExplanation(computedScope, computedText) },
+            onSendQuestion = { q ->
+                stopPlayback()
+                val reqToken = playbackToken
+                readerVm.sendPassageChatMessage(computedScope, computedText, q) { reply, resolvedLang ->
+                    if (reqToken == playbackToken) {
+                        voiceEngine.speakExplanation(reply, resolvedLang)
+                    }
+                }
+            },
+            onSpeakMessage = { msg, lang ->
+                stopPlayback()
+                voiceEngine.speakExplanation(msg, lang)
+            },
+            onLaunchVoiceMic = {
+                try {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage.bcp47Tag)
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask doubt about selected passage...")
+                    }
+                    passageVoiceLauncher.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    onShowMessage("Voice input unavailable on this device.")
+                }
+            },
+            onDismiss = { showPassageStudySheet = false },
         )
     }
 }

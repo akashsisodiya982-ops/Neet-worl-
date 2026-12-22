@@ -242,7 +242,13 @@ fun ProfNeetApp() {
                                         contentDescription = stringResource(dest.labelRes),
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                },
                                 modifier = Modifier.testTag(dest.testTag),
                             )
                         }
@@ -348,6 +354,7 @@ fun ProfNeetApp() {
                                     onShowMessage = vm::showMessage,
                                     activeLanguage = activeLanguage,
                                     masteryVm = masteryVm,
+                                    readerVm = vm,
                                     onSaveBookmark = { title, subj, ch, kind, body, trick ->
                                         vm.saveCustomBookmark(title, subj, ch, kind, body, null, trick)
                                     },

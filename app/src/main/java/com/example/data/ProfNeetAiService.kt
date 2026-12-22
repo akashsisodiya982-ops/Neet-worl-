@@ -219,31 +219,33 @@ class ProfNeetAiService {
             "detectedBcp47Tag" to Schema.string(description = "Exact BCP-47 locale tag matching detectedLanguageName for Android Text-to-Speech (e.g., hi-IN, en-IN, mr-IN, bn-IN, ta-IN, te-IN, gu-IN, kn-IN, ml-IN, pa-IN, or-IN, ur-IN, es-ES, fr-FR)"),
             "translatedLine" to Schema.string(description = "Accurate, easy-to-read translation of the selected NCERT line into the detected language, keeping scientific formulas/units accurate"),
             "directAnswer" to Schema.string(description = "Simple, crystal-clear direct answer to the student's cross-question (or a 1-sentence professor takeaway if no specific question was asked)"),
-            "spokenSummary" to Schema.string(description = "Natural, warm, senior-professor spoken explanation (6-9 smooth sentences, NO markdown symbols like ** or # or bullets) suitable for live Text-to-Speech audio"),
+            "spokenSummary" to Schema.string(description = "Natural, warm, senior-professor spoken explanation (2-5 crisp smooth sentences, NO markdown symbols like ** or # or bullets) suitable for fast live Text-to-Speech audio"),
             "meaningArth" to Schema.string(description = "Simple exact meaning / arth of the line in the target language"),
             "example" to Schema.string(description = "Clear real-life analogy or NEET exam example"),
-            "deepConcept" to Schema.string(description = "Deep, detailed first-principles explanation of the paragraph concept and cross-chapter connection"),
+            "deepConcept" to Schema.string(description = "Focused first-principles explanation of the concept and key NCERT link"),
             "trapNote" to Schema.string(description = "NEET examiner trap or common misconception hidden in this line"),
             "shortcut" to Schema.string(description = "10-second exam-hall recall trick or mnemonic"),
         )
     )
 
-    private fun buildLineExplainModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+    private fun buildLineExplainModel(modelName: String, level: ThinkingLevel, maxTokens: Int): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
             systemInstruction = content { text(PROF_NEET_SYSTEM_PROMPT) },
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = lineExplainSchema
-                maxOutputTokens = 4096
+                maxOutputTokens = maxTokens
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
             },
         )
 
-    private val primaryLineExplainModel by lazy { buildLineExplainModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
-    private val fallbackLineExplainModel by lazy { buildLineExplainModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
+    // Use ultra-fast flash-lite MINIMAL thinking as primary so live voice explanations start in ~1–2s
+    // instead of pausing 15–25s between book lines; keep gemini-4-hydrogen as fallback for resilience.
+    private val primaryLineExplainModel by lazy { buildLineExplainModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, 1800) }
+    private val fallbackLineExplainModel by lazy { buildLineExplainModel(PRIMARY_MODEL, ThinkingLevel.LOW, 2400) }
 
     suspend fun streamMentorReply(
         history: List<Content>,
@@ -616,11 +618,7 @@ Keep `spokenSummary` natural, concise, ${professorSettings.explanationDepth.sent
 """.trimIndent()
         val jsonText = try {
             runWithFallback(primaryLineExplainModel, fallbackLineExplainModel) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                model.generateContent(prompt).text.orEmpty()
             }
         } catch (e: CancellationException) {
             throw e
@@ -630,17 +628,11 @@ Keep `spokenSummary` natural, concise, ${professorSettings.explanationDepth.sent
                     Log.w(AI_TAG, "Line explanation hit RECITATION; retrying with fresh paraphrase", e)
                     val paraphrasePrompt = prompt + "\n\nIMPORTANT: Do NOT repeat the original sentence verbatim in any field. Explain its meaning completely in your own original teacher words."
                     withTimeout(FALLBACK_TIMEOUT_MS) {
-                        val buffer = StringBuilder()
-                        fallbackLineExplainModel.generateContentStream(paraphrasePrompt).collect { chunk ->
-                            buffer.append(chunk.text.orEmpty())
-                        }
-                        buffer.toString()
+                        primaryLineExplainModel.generateContent(paraphrasePrompt).text.orEmpty()
                     }
                 }
                 isSafeUnknownFailure(e) -> {
-                    // APIController$generateContentStream wraps SSE/network/parse hiccups as UnknownException.
-                    // Retry once via unary generateContent on the fast fallback model to avoid SSE stream drops.
-                    Log.w(AI_TAG, "Line explanation stream hit UnknownException (cause=${e.cause?.javaClass?.simpleName}: ${e.cause?.message}); retrying unary on $FALLBACK_MODEL", e)
+                    Log.w(AI_TAG, "Line explanation hit UnknownException (cause=${e.cause?.javaClass?.simpleName}: ${e.cause?.message}); retrying on fallback model", e)
                     withTimeout(FALLBACK_TIMEOUT_MS) {
                         fallbackLineExplainModel.generateContent(prompt).text.orEmpty()
                     }
@@ -666,6 +658,161 @@ Keep `spokenSummary` natural, concise, ${professorSettings.explanationDepth.sent
             trapNote = obj.optString("trapNote", ""),
             shortcut = obj.optString("shortcut", ""),
         )
+    }
+
+    /**
+     * Explains an entire manually selected PDF passage (paragraph, full page, or multi-page range)
+     * in rich, easy, student-friendly detail with NEET traps, examples, and a natural spoken summary.
+     */
+    suspend fun explainSelectedPassage(
+        chapterTitle: String,
+        scopeLabel: String,
+        selectedText: String,
+        targetLanguage: ReaderVoiceLanguage,
+        professorSettings: ProfessorVoiceSettings = ProfessorVoiceSettings(),
+    ): LineExplanationResult {
+        val clipped = selectedText.trim().take(7000)
+        val languagePolicyBlock = if (professorSettings.lockLanguage) {
+            """
+STRICT LOCKED LANGUAGE RULE (MANDATORY):
+- The student has LOCKED the study medium to ${targetLanguage.displayName} (BCP-47: ${targetLanguage.bcp47Tag}).
+- Write EVERY SINGLE field (`translatedLine`, `directAnswer`, `spokenSummary`, `meaningArth`, `example`, `deepConcept`, `trapNote`, `shortcut`) in ${targetLanguage.displayName}, keeping standard scientific terms in English where natural.
+- Report `detectedLanguageName` = "${targetLanguage.displayName}" and `detectedBcp47Tag` = "${targetLanguage.bcp47Tag}".
+""".trimIndent()
+        } else {
+            "Respond clearly in ${targetLanguage.displayName} (BCP-47: ${targetLanguage.bcp47Tag}). Style: ${targetLanguage.instructionHint}."
+        }
+        val customBlock = if (professorSettings.customInstruction.isNotBlank()) {
+            "\nSTUDENT'S CUSTOM INSTRUCTION:\n${professorSettings.customInstruction}\n"
+        } else {
+            ""
+        }
+
+        val prompt = """
+Chapter: $chapterTitle
+Selected Book Scope: $scopeLabel
+Selected Text From PDF (explain ALL of this cohesively in original teacher words — do NOT copy verbatim):
+"$clipped"
+
+$languagePolicyBlock
+$customBlock
+
+Your job as Prof. NEET:
+1. `translatedLine`: Write a crisp 1–2 sentence overall gist of the selected passage.
+2. `meaningArth`: Explain the ENTIRE selected passage step-by-step in simple, crystal-clear language covering every major idea from start to end so a NEET student understands the whole flow at once.
+3. `example`: Give 1–2 vivid real-world or NCERT-anchored examples connecting the passage.
+4. `deepConcept`: Explain the deeper scientific mechanism/logic (WHY this works and how it links to other chapters).
+5. `trapNote`: Highlight the exact NEET examiner traps, confusing exceptions, or Assertion-Reason twists hidden inside this passage.
+6. `shortcut`: Give a crisp memory trick, mnemonic, or 10-second elimination rule.
+7. `directAnswer`: Write a concise 2-line takeaway summary of the selected passage.
+8. `spokenSummary`: Write a smooth, warm, natural teacher narration (5–8 short sentences, ZERO markdown symbols) explaining the whole selected passage clearly for Text-to-Speech.
+""".trimIndent()
+
+        val jsonText = try {
+            runWithFallback(primaryLineExplainModel, fallbackLineExplainModel) { model ->
+                model.generateContent(prompt).text.orEmpty()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            when {
+                isRecitationFailure(e) -> {
+                    val paraphrasePrompt = prompt + "\n\nIMPORTANT: Paraphrase everything completely in your own original teaching words; never reproduce textbook sentences verbatim."
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        primaryLineExplainModel.generateContent(paraphrasePrompt).text.orEmpty()
+                    }
+                }
+                isSafeUnknownFailure(e) -> {
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        fallbackLineExplainModel.generateContent(prompt).text.orEmpty()
+                    }
+                }
+                else -> throw e
+            }
+        }
+
+        if (jsonText.isBlank()) {
+            throw IllegalStateException("Prof. NEET returned an empty passage explanation. Please retry.")
+        }
+        val obj = JSONObject(jsonText)
+        val spoken = obj.optString("spokenSummary").ifBlank { obj.optString("meaningArth") }
+            .ifBlank { "Please retry explaining this selection." }
+        return LineExplanationResult(
+            directAnswer = obj.optString("directAnswer", ""),
+            translatedLine = obj.optString("translatedLine", scopeLabel),
+            detectedLanguageName = obj.optString("detectedLanguageName", targetLanguage.displayName).ifBlank { targetLanguage.displayName },
+            detectedBcp47Tag = obj.optString("detectedBcp47Tag", targetLanguage.bcp47Tag).ifBlank { targetLanguage.bcp47Tag },
+            spokenSummary = spoken,
+            meaningArth = obj.optString("meaningArth", spoken),
+            example = obj.optString("example", ""),
+            deepConcept = obj.optString("deepConcept", ""),
+            trapNote = obj.optString("trapNote", ""),
+            shortcut = obj.optString("shortcut", ""),
+        )
+    }
+
+    /**
+     * Multi-turn student-adaptive conversation anchored strictly to the selected PDF passage.
+     */
+    suspend fun replyToPassageConversation(
+        chapterTitle: String,
+        scopeLabel: String,
+        selectedText: String,
+        explanationSummary: String,
+        history: List<Pair<Boolean, String>>,
+        studentQuestion: String,
+        targetLanguage: ReaderVoiceLanguage,
+        professorSettings: ProfessorVoiceSettings = ProfessorVoiceSettings(),
+    ): String {
+        val clipped = selectedText.trim().take(5500)
+        val historyBlock = if (history.isEmpty()) {
+            ""
+        } else {
+            history.takeLast(8).joinToString("\n") { (isUser, msg) ->
+                if (isUser) "Student: $msg" else "Prof. NEET: $msg"
+            }
+        }
+        val langRule = if (professorSettings.lockLanguage) {
+            "STRICT LANGUAGE: Always reply in ${targetLanguage.displayName} (${targetLanguage.bcp47Tag}), keeping scientific terms in standard English."
+        } else {
+            "Reply in ${targetLanguage.displayName} (${targetLanguage.bcp47Tag}), OR match the language of the student's latest question if they ask for another language."
+        }
+
+        val prompt = """
+Context — Chapter: $chapterTitle | Selected Scope: $scopeLabel
+Selected PDF Passage:
+"$clipped"
+
+${if (explanationSummary.isNotBlank()) "Summary already taught:\n$explanationSummary\n" else ""}
+${if (historyBlock.isNotBlank()) "Conversation so far:\n$historyBlock\n" else ""}
+Student's new message / question: "$studentQuestion"
+
+Instructions:
+- $langRule
+- Answer directly, patiently, and specifically according to what the student asked (if they want it simpler, use a daily-life analogy; if they ask for an MCQ, give 1 crisp NEET-level question and wait for their attempt; if they ask for a trick, give a punchy mnemonic; if they answer a previous quiz question, grade it clearly and explain why).
+- Keep the response crisp, well-structured, friendly, and easy to listen to on a phone screen (avoid heavy markdown clutter).
+""".trimIndent()
+
+        val text = try {
+            runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isSafeUnknownFailure(e)) {
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    fallbackChatModel.generateContent(prompt).text.orEmpty()
+                }
+            } else {
+                throw e
+            }
+        }
+        return text.trim().ifBlank { "Please retry — I couldn't generate a reply for that question." }
     }
 
     private fun isRecitationFailure(e: Exception): Boolean =

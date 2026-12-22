@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +93,10 @@ fun PinnedPdfBookViewer(
     modifier: Modifier = Modifier,
     fillHeightMode: Boolean = false,
     isPausedForDoubt: Boolean = false,
+    selectedRange: IntRange? = null,
+    isRangePickMode: Boolean = false,
+    rangePickStart: Int? = null,
+    onOpenSelectStudy: (() -> Unit)? = null,
     onTapLine: ((Int) -> Unit)? = null,
 ) {
     // 0 = Split (default ~230dp), 1 = Expanded (~390dp scrollable), 2 = Collapsed bar
@@ -100,6 +105,8 @@ fun PinnedPdfBookViewer(
     val highlightBase = if (isPausedForDoubt) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
     val highlightFill = highlightBase.copy(alpha = if (isSpeaking) 0.28f else if (isPausedForDoubt) 0.24f else 0.18f)
     val highlightStroke = highlightBase
+    val selectionFill = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+    val selectionStroke = MaterialTheme.colorScheme.primary
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -223,6 +230,9 @@ fun PinnedPdfBookViewer(
                                     bitmap = renderedBitmap,
                                     activeBox = activeBox,
                                     lineBoxes = lineBoxes,
+                                    selectedRange = selectedRange,
+                                    selectionFill = selectionFill,
+                                    selectionStroke = selectionStroke,
                                     highlightFill = highlightFill,
                                     highlightStroke = highlightStroke,
                                     pageNumber = currentPageIndex + 1,
@@ -246,6 +256,9 @@ fun PinnedPdfBookViewer(
                                     bitmap = renderedBitmap,
                                     activeBox = activeBox,
                                     lineBoxes = lineBoxes,
+                                    selectedRange = selectedRange,
+                                    selectionFill = selectionFill,
+                                    selectionStroke = selectionStroke,
                                     highlightFill = highlightFill,
                                     highlightStroke = highlightStroke,
                                     pageNumber = currentPageIndex + 1,
@@ -257,27 +270,78 @@ fun PinnedPdfBookViewer(
                             }
                         }
 
-                        Button(
-                            onClick = onReadThisPage,
-                            enabled = !isLoadingLines,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("extract_pdf_lines_button"),
+                        if (isRangePickMode) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = if (rangePickStart == null) {
+                                        "Tap START line directly on the PDF page above"
+                                    } else {
+                                        "Start: Line ${rangePickStart + 1} — now tap END line on the PDF"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Read Page Line-by-Line + Explain",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Button(
+                                onClick = onReadThisPage,
+                                enabled = !isLoadingLines,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("extract_pdf_lines_button"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Read & Explain",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (onOpenSelectStudy != null) {
+                                OutlinedButton(
+                                    onClick = onOpenSelectStudy,
+                                    enabled = !isLoadingLines,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("open_select_study_button"),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.SelectAll,
+                                        contentDescription = "Select paragraph or page range",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (selectedRange != null) {
+                                            "L${selectedRange.first + 1}–${selectedRange.last + 1}"
+                                        } else {
+                                            "Select"
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     } else {
                         Text(
@@ -325,6 +389,9 @@ private fun BookPageWithHighlight(
     highlightStroke: Color,
     pageNumber: Int,
     modifier: Modifier = Modifier,
+    selectedRange: IntRange? = null,
+    selectionFill: Color = Color.Transparent,
+    selectionStroke: Color = Color.Transparent,
     onTapLine: ((Int) -> Unit)? = null,
 ) {
     val tapModifier = if (onTapLine != null && lineBoxes.isNotEmpty()) {
@@ -382,7 +449,7 @@ private fun BookPageWithHighlight(
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
-        if (activeBox != null) {
+        if (activeBox != null || (selectedRange != null && lineBoxes.isNotEmpty())) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val bmpRatio = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
                 val canvasRatio = size.width / size.height.coerceAtLeast(1f)
@@ -404,26 +471,53 @@ private fun BookPageWithHighlight(
 
                 val padX = 4f
                 val padY = 2f
-                val left = (offsetX + activeBox.left * drawW - padX).coerceAtLeast(offsetX)
-                val top = (offsetY + activeBox.top * drawH - padY).coerceAtLeast(offsetY)
-                val right = (offsetX + activeBox.right * drawW + padX).coerceAtMost(offsetX + drawW)
-                val bottom = (offsetY + activeBox.bottom * drawH + padY).coerceAtMost(offsetY + drawH)
-                val w = (right - left).coerceAtLeast(6f)
-                val h = (bottom - top).coerceAtLeast(6f)
 
-                drawRoundRect(
-                    color = highlightFill,
-                    topLeft = Offset(left, top),
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(6f, 6f),
-                )
-                drawRoundRect(
-                    color = highlightStroke,
-                    topLeft = Offset(left, top),
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(6f, 6f),
-                    style = Stroke(width = 2.5f),
-                )
+                // Draw manual selected range band first
+                if (selectedRange != null && lineBoxes.isNotEmpty()) {
+                    for (idx in selectedRange) {
+                        val box = lineBoxes.getOrNull(idx) ?: continue
+                        val left = (offsetX + box.left * drawW - padX).coerceAtLeast(offsetX)
+                        val top = (offsetY + box.top * drawH - padY).coerceAtLeast(offsetY)
+                        val right = (offsetX + box.right * drawW + padX).coerceAtMost(offsetX + drawW)
+                        val bottom = (offsetY + box.bottom * drawH + padY).coerceAtMost(offsetY + drawH)
+                        drawRoundRect(
+                            color = selectionFill,
+                            topLeft = Offset(left, top),
+                            size = Size((right - left).coerceAtLeast(6f), (bottom - top).coerceAtLeast(6f)),
+                            cornerRadius = CornerRadius(5f, 5f),
+                        )
+                        drawRoundRect(
+                            color = selectionStroke.copy(alpha = 0.7f),
+                            topLeft = Offset(left, top),
+                            size = Size((right - left).coerceAtLeast(6f), (bottom - top).coerceAtLeast(6f)),
+                            cornerRadius = CornerRadius(5f, 5f),
+                            style = Stroke(width = 1.5f),
+                        )
+                    }
+                }
+
+                if (activeBox != null) {
+                    val left = (offsetX + activeBox.left * drawW - padX).coerceAtLeast(offsetX)
+                    val top = (offsetY + activeBox.top * drawH - padY).coerceAtLeast(offsetY)
+                    val right = (offsetX + activeBox.right * drawW + padX).coerceAtMost(offsetX + drawW)
+                    val bottom = (offsetY + activeBox.bottom * drawH + padY).coerceAtMost(offsetY + drawH)
+                    val w = (right - left).coerceAtLeast(6f)
+                    val h = (bottom - top).coerceAtLeast(6f)
+
+                    drawRoundRect(
+                        color = highlightFill,
+                        topLeft = Offset(left, top),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(6f, 6f),
+                    )
+                    drawRoundRect(
+                        color = highlightStroke,
+                        topLeft = Offset(left, top),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(6f, 6f),
+                        style = Stroke(width = 2.5f),
+                    )
+                }
             }
         }
     }

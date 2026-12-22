@@ -27,6 +27,7 @@ import com.example.data.StudySession
 import com.example.data.SyllabusChapter
 import com.example.data.TeachingLanguage
 import com.example.data.UserProfile
+import com.example.util.PassageChatMessage
 import com.example.util.PdfLineBox
 import com.example.util.extractPageOcrOnDevice
 import com.google.firebase.ai.type.Content
@@ -110,6 +111,17 @@ sealed interface PostQuestionUiState {
     data object Checking : PostQuestionUiState
     data class Evaluated(val feedback: PostQuestionFeedback) : PostQuestionUiState
     data class Revealed(val conceptIndex: Int) : PostQuestionUiState
+}
+
+sealed interface PassageExplainUiState {
+    data object Idle : PassageExplainUiState
+    data object Loading : PassageExplainUiState
+    data class Ready(
+        val scopeLabel: String,
+        val result: LineExplanationResult,
+        val saved: Boolean = false,
+    ) : PassageExplainUiState
+    data class Error(val message: String) : PassageExplainUiState
 }
 
 enum class MainTab {
@@ -227,6 +239,33 @@ class ProfNeetViewModel(
     private val readerQaHistory = mutableListOf<Pair<String, String>>()
 
     // Local real-time flows
+    // Manual PDF Passage Selection (Read All + Detailed Explain + Student Conversation)
+    private val _passageExplainState = MutableStateFlow<PassageExplainUiState>(PassageExplainUiState.Idle)
+    val passageExplainState: StateFlow<PassageExplainUiState> = _passageExplainState.asStateFlow()
+
+    private val _passageChatMessages = MutableStateFlow<List<PassageChatMessage>>(emptyList())
+    val passageChatMessages: StateFlow<List<PassageChatMessage>> = _passageChatMessages.asStateFlow()
+
+    private val _passageChatBusy = MutableStateFlow(false)
+    val passageChatBusy: StateFlow<Boolean> = _passageChatBusy.asStateFlow()
+
+    private var passageExplainJob: Job? = null
+    private var passageChatJob: Job? = null
+    private var prefetchExplainJob: Job? = null
+
+    private fun friendlyAiError(e: Exception, fallback: String): String {
+        val msg = "${e.message.orEmpty()} ${e.cause?.message.orEmpty()}"
+        return when {
+            msg.contains("FirebaseApp is not initialized", ignoreCase = true) ||
+                msg.contains("Default FirebaseApp", ignoreCase = true) ->
+                "Is APK me Firebase config (google-services.json) missing hai. GitHub Settings → Secrets me 'GOOGLE_SERVICES_JSON' add karke APK dubara build karein, ya live AI yahan AI Studio preview me test karein."
+            msg.contains("Something unexpected", ignoreCase = true) ->
+                e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Connection hiccup while generating response. Please retry."
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        }
+    }
+
     val profileState: StateFlow<DataUiState<UserProfile?>> = localStore.profileFlow
         .map<UserProfile, DataUiState<UserProfile?>> { profile ->
             _activeLanguage.value = profile.languageEnum
@@ -449,7 +488,7 @@ class ProfNeetViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Mentor chat failed", e)
                 _chatSendState.value = ChatSendState.Error(
-                    e.localizedMessage ?: "Failed to reach Prof. NEET. Please check your connection and try again."
+                    friendlyAiError(e, "Failed to reach Prof. NEET. Please check your connection and try again.")
                 )
             }
         }
@@ -669,6 +708,9 @@ class ProfNeetViewModel(
 
     fun closeChapterReader() {
         lineExplainJob?.cancel()
+        prefetchExplainJob?.cancel()
+        passageExplainJob?.cancel()
+        passageChatJob?.cancel()
         _activeReaderChapter.value = null
         _readerLinesState.value = ReaderLinesUiState.Idle
         _lineExplainState.value = LineExplainUiState.Idle
@@ -1058,6 +1100,7 @@ class ProfNeetViewModel(
                     result = cached,
                 )
                 onSpokenReady(cached.spokenSummary, resolvedLang)
+                prefetchNextLineExplanation(safeIdx + 1)
                 return
             }
         }
@@ -1113,6 +1156,9 @@ class ProfNeetViewModel(
                     result = result,
                 )
                 onSpokenReady(result.spokenSummary, resolvedLang)
+                if (trimmedQ.isEmpty()) {
+                    prefetchNextLineExplanation(safeIdx + 1)
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Line explanation timed out", e)
                 _lineExplainState.value = LineExplainUiState.Error("Explanation timed out. Please retry.")
@@ -1120,13 +1166,50 @@ class ProfNeetViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Line explanation failed (cause=${e.cause?.javaClass?.simpleName}: ${e.cause?.message})", e)
-                val friendly = when {
-                    e.message.orEmpty().contains("Something unexpected", ignoreCase = true) ->
-                        e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: "Connection hiccup while generating explanation. Please tap Retry."
-                    else -> e.localizedMessage ?: "Failed to explain this line."
-                }
-                _lineExplainState.value = LineExplainUiState.Error(friendly)
+                _lineExplainState.value = LineExplainUiState.Error(
+                    friendlyAiError(e, "Failed to explain this line.")
+                )
+            }
+        }
+    }
+
+    /**
+     * Silently prepares the NEXT book line's explanation while the current line is being read aloud,
+     * eliminating the preparing wait gap between consecutive lines.
+     */
+    private fun prefetchNextLineExplanation(nextIndex: Int) {
+        val chapter = _activeReaderChapter.value ?: return
+        val lines = (_readerLinesState.value as? ReaderLinesUiState.Ready)?.lines ?: return
+        if (nextIndex !in lines.indices) return
+        val lang = _readerVoiceLanguage.value
+        val cacheKey = explainCacheKey(nextIndex, lang.id)
+        if (explainCache.containsKey(cacheKey)) return
+
+        val startCtx = (nextIndex - 1).coerceAtLeast(0)
+        val endCtx = (nextIndex + 1).coerceAtMost(lines.lastIndex)
+        val surrounding = lines.subList(startCtx, endCtx + 1).joinToString(" ")
+        val lineText = lines[nextIndex]
+
+        prefetchExplainJob?.cancel()
+        prefetchExplainJob = viewModelScope.launch {
+            try {
+                val res = aiService.explainLineDeeply(
+                    chapterTitle = "Class ${chapter.classLevel} ${chapter.subject.label} - ${chapter.title}",
+                    lineText = lineText,
+                    surroundingContext = surrounding,
+                    crossQuestion = "",
+                    targetLanguage = lang,
+                    conversationHistory = emptyList(),
+                    isAutoTeachMode = true,
+                    lineNumber = nextIndex + 1,
+                    professorSettings = professorSettings.value,
+                )
+                explainCache[cacheKey] = res
+                refreshCachedIndices()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "Prefetch skipped for line ${nextIndex + 1}: ${e.message}")
             }
         }
     }
@@ -1168,6 +1251,155 @@ class ProfNeetViewModel(
         )
         _lineExplainState.value = current.copy(saved = true)
         _snackbarMessage.value = "Line & deep concept saved to Notebook"
+    }
+
+    fun explainSelectedPassage(
+        scopeLabel: String,
+        selectedText: String,
+        onSpokenReady: (String, ReaderVoiceLanguage) -> Unit = { _, _ -> },
+    ) {
+        val chapter = _activeReaderChapter.value ?: return
+        val cleaned = selectedText.trim()
+        if (cleaned.isEmpty()) {
+            _passageExplainState.value = PassageExplainUiState.Error("Please select some text or pages first.")
+            return
+        }
+        val requestedLang = _readerVoiceLanguage.value
+        passageExplainJob?.cancel()
+        _passageExplainState.value = PassageExplainUiState.Loading
+        passageExplainJob = viewModelScope.launch {
+            try {
+                val result = aiService.explainSelectedPassage(
+                    chapterTitle = "Class ${chapter.classLevel} ${chapter.subject.label} - ${chapter.title}",
+                    scopeLabel = scopeLabel,
+                    selectedText = cleaned,
+                    targetLanguage = requestedLang,
+                    professorSettings = professorSettings.value,
+                )
+                val resolvedLang = if (professorSettings.value.lockLanguage) {
+                    requestedLang
+                } else {
+                    ReaderVoiceLanguage.custom(result.detectedLanguageName, result.detectedBcp47Tag)
+                }
+                _passageExplainState.value = PassageExplainUiState.Ready(
+                    scopeLabel = scopeLabel,
+                    result = result,
+                )
+                onSpokenReady(result.spokenSummary, resolvedLang)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Passage explanation timed out", e)
+                _passageExplainState.value = PassageExplainUiState.Error("Explanation timed out. Please retry.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Passage explanation failed", e)
+                _passageExplainState.value = PassageExplainUiState.Error(
+                    friendlyAiError(e, "Failed to explain this selection. Please retry.")
+                )
+            }
+        }
+    }
+
+    fun sendPassageChatMessage(
+        scopeLabel: String,
+        selectedText: String,
+        question: String,
+        onSpokenReady: (String, ReaderVoiceLanguage) -> Unit = { _, _ -> },
+    ) {
+        val chapter = _activeReaderChapter.value ?: return
+        val q = question.trim()
+        if (q.isEmpty() || _passageChatBusy.value) return
+        val requestedLang = _readerVoiceLanguage.value
+        val currentHistory = _passageChatMessages.value
+        val userMsg = PassageChatMessage(
+            id = "u_${System.currentTimeMillis()}",
+            isUser = true,
+            text = q,
+        )
+        _passageChatMessages.value = currentHistory + userMsg
+        _passageChatBusy.value = true
+
+        val summaryText = (_passageExplainState.value as? PassageExplainUiState.Ready)?.result?.meaningArth.orEmpty()
+        passageChatJob?.cancel()
+        passageChatJob = viewModelScope.launch {
+            try {
+                val reply = aiService.replyToPassageConversation(
+                    chapterTitle = "Class ${chapter.classLevel} ${chapter.subject.label} - ${chapter.title}",
+                    scopeLabel = scopeLabel,
+                    selectedText = selectedText,
+                    explanationSummary = summaryText,
+                    history = currentHistory.map { it.isUser to it.text },
+                    studentQuestion = q,
+                    targetLanguage = requestedLang,
+                    professorSettings = professorSettings.value,
+                )
+                val aiMsg = PassageChatMessage(
+                    id = "a_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = reply,
+                    languageName = requestedLang.displayName,
+                    bcp47Tag = requestedLang.bcp47Tag,
+                )
+                _passageChatMessages.value = _passageChatMessages.value + aiMsg
+                onSpokenReady(reply, requestedLang)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Passage chat failed", e)
+                val errMsg = PassageChatMessage(
+                    id = "e_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = friendlyAiError(e, "Connection issue — please try asking again."),
+                )
+                _passageChatMessages.value = _passageChatMessages.value + errMsg
+            } finally {
+                _passageChatBusy.value = false
+            }
+        }
+    }
+
+    fun clearPassageStudyState() {
+        passageExplainJob?.cancel()
+        passageChatJob?.cancel()
+        _passageExplainState.value = PassageExplainUiState.Idle
+        _passageChatMessages.value = emptyList()
+        _passageChatBusy.value = false
+    }
+
+    fun bookmarkPassageExplanation(scopeLabel: String, selectedText: String) {
+        val current = _passageExplainState.value as? PassageExplainUiState.Ready ?: return
+        val chapter = _activeReaderChapter.value ?: return
+        if (current.saved) return
+        val r = current.result
+        val body = buildString {
+            appendLine("Scope: $scopeLabel")
+            appendLine("Selected Text:\n${selectedText.take(600)}${if (selectedText.length > 600) "..." else ""}")
+            appendLine()
+            appendLine("Meaning / Arth: ${r.meaningArth}")
+            if (r.example.isNotBlank()) {
+                appendLine()
+                appendLine("Example: ${r.example}")
+            }
+            if (r.deepConcept.isNotBlank()) {
+                appendLine()
+                appendLine("Deep Concept: ${r.deepConcept}")
+            }
+            if (r.trapNote.isNotBlank()) {
+                appendLine()
+                appendLine("Examiner Trap: ${r.trapNote}")
+            }
+        }
+        localStore.saveBookmark(
+            title = "${chapter.title} • $scopeLabel",
+            subject = chapter.subject,
+            chapter = chapter.title,
+            kind = BookmarkKind.CONCEPT,
+            content = body,
+            ncertRef = "Class ${chapter.classLevel} ${chapter.subject.label}, Ch ${chapter.chapterNo} ($scopeLabel)",
+            trick = r.shortcut,
+        )
+        _passageExplainState.value = current.copy(saved = true)
+        _snackbarMessage.value = "Selected passage & notes saved to Notebook"
     }
 
     fun showMessage(msg: String) {
