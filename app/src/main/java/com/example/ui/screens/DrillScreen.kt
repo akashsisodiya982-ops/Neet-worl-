@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DrillQuestionType
@@ -328,7 +330,7 @@ private fun DrillSection(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("generate_drill_button"),
                 ) {
                     if (drillState is DrillUiState.Loading) {
@@ -338,13 +340,15 @@ private fun DrillSection(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Crafting NEET trap question...")
+                        Text("Crafting NEET trap question...", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            if (selectedChapterObj != null) "Generate: ${selectedChapterObj.title}"
-                            else "Generate Question"
+                            text = if (selectedChapterObj != null) "Generate: ${selectedChapterObj.title}"
+                            else "Generate Question",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -626,9 +630,10 @@ private fun DoubtSolverSection(
                     Button(
                         onClick = { onSolveDoubt(doubtText, attachedBitmap) },
                         enabled = doubtState !is DoubtUiState.Loading && (doubtText.isNotBlank() || attachedBitmap != null),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("solve_doubt_button"),
                     ) {
                         if (doubtState is DoubtUiState.Loading) {
@@ -638,9 +643,9 @@ private fun DoubtSolverSection(
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Analyzing...")
+                            Text("Analyzing...", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
-                            Text("Solve 4-Part")
+                            Text("Solve 4-Part", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

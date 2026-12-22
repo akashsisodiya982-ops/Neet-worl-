@@ -253,18 +253,8 @@ class ProfNeetViewModel(
     private var passageChatJob: Job? = null
     private var prefetchExplainJob: Job? = null
 
-    private fun friendlyAiError(e: Exception, fallback: String): String {
-        val msg = "${e.message.orEmpty()} ${e.cause?.message.orEmpty()}"
-        return when {
-            msg.contains("FirebaseApp is not initialized", ignoreCase = true) ||
-                msg.contains("Default FirebaseApp", ignoreCase = true) ->
-                "Is APK me Firebase config (google-services.json) missing hai. GitHub Settings → Secrets me 'GOOGLE_SERVICES_JSON' add karke APK dubara build karein, ya live AI yahan AI Studio preview me test karein."
-            msg.contains("Something unexpected", ignoreCase = true) ->
-                e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Connection hiccup while generating response. Please retry."
-            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
-        }
-    }
+    private fun friendlyAiError(e: Exception, fallback: String): String =
+        com.example.util.formatFriendlyAiError(e, fallback)
 
     val profileState: StateFlow<DataUiState<UserProfile?>> = localStore.profileFlow
         .map<UserProfile, DataUiState<UserProfile?>> { profile ->
@@ -528,7 +518,7 @@ class ProfNeetViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Drill generation failed", e)
                 _drillState.value = DrillUiState.Error(
-                    e.localizedMessage ?: "Could not generate a NEET question right now."
+                    friendlyAiError(e, "Could not generate a NEET question right now.")
                 )
             }
         }
@@ -604,7 +594,7 @@ class ProfNeetViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Doubt solver failed", e)
                 _doubtState.value = DoubtUiState.Error(
-                    e.localizedMessage ?: "Failed to solve doubt. Please try again."
+                    friendlyAiError(e, "Failed to solve doubt. Please try again.")
                 )
             }
         }
@@ -872,7 +862,7 @@ class ProfNeetViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "PDF line extraction failed", e)
                 _readerLinesState.value = ReaderLinesUiState.Error(
-                    e.localizedMessage ?: "Failed to read lines from PDF page."
+                    friendlyAiError(e, "Failed to read lines from PDF page.")
                 )
             }
         }
@@ -910,7 +900,7 @@ class ProfNeetViewModel(
         } catch (e: Exception) {
             Log.e(TAG, "Structure analysis failed", e)
             _pageAnalysisState.value = PageAnalysisUiState.Error(
-                e.localizedMessage ?: "Could not analyze page concepts."
+                friendlyAiError(e, "Could not analyze page concepts.")
             )
         }
     }
@@ -1033,7 +1023,7 @@ class ProfNeetViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Guided lines failed", e)
                 _readerLinesState.value = ReaderLinesUiState.Error(
-                    e.localizedMessage ?: "Failed to prepare NCERT lines."
+                    friendlyAiError(e, "Failed to prepare NCERT lines.")
                 )
             }
         }
@@ -1062,7 +1052,7 @@ class ProfNeetViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Translation failed", e)
-                if (!silent) _snackbarMessage.value = e.localizedMessage ?: "Could not translate page."
+                if (!silent) _snackbarMessage.value = friendlyAiError(e, "Could not translate page.")
             } finally {
                 _isTranslatingLines.value = false
             }

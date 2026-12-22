@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.example.util.formatFriendlyAiError
 import java.util.UUID
 
 sealed interface Loadable<out T> {
@@ -156,7 +157,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Flowchart failed", e)
-                _flowchartState.value = Loadable.Error(e.localizedMessage ?: "Could not generate flowchart.")
+                _flowchartState.value = Loadable.Error(formatFriendlyAiError(e, "Could not generate flowchart."))
             }
         }
     }
@@ -172,7 +173,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Mnemonics failed", e)
-                _mnemonicsState.value = Loadable.Error(e.localizedMessage ?: "Could not generate mnemonics.")
+                _mnemonicsState.value = Loadable.Error(formatFriendlyAiError(e, "Could not generate mnemonics."))
             }
         }
     }
@@ -188,7 +189,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Cheat sheet failed", e)
-                _cheatSheetState.value = Loadable.Error(e.localizedMessage ?: "Could not generate cheat sheet.")
+                _cheatSheetState.value = Loadable.Error(formatFriendlyAiError(e, "Could not generate cheat sheet."))
             }
         }
     }
@@ -204,7 +205,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Depth ladder failed", e)
-                _depthState.value = Loadable.Error(e.localizedMessage ?: "Could not generate 3-level breakdown.")
+                _depthState.value = Loadable.Error(formatFriendlyAiError(e, "Could not generate 3-level breakdown."))
             }
         }
     }
@@ -227,7 +228,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Feynman check failed", e)
-                _feynmanState.value = Loadable.Error(e.localizedMessage ?: "Could not grade explanation.")
+                _feynmanState.value = Loadable.Error(formatFriendlyAiError(e, "Could not grade explanation."))
             }
         }
     }
@@ -242,7 +243,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Trap detection failed", e)
-                _trapsState.value = Loadable.Error(e.localizedMessage ?: "Could not scan traps.")
+                _trapsState.value = Loadable.Error(formatFriendlyAiError(e, "Could not scan traps."))
             }
         }
     }
@@ -258,7 +259,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Page quiz failed", e)
-                _pageQuizState.value = Loadable.Error(e.localizedMessage ?: "Could not build page quiz.")
+                _pageQuizState.value = Loadable.Error(formatFriendlyAiError(e, "Could not build page quiz."))
             }
         }
     }
@@ -273,7 +274,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Podcast failed", e)
-                _podcastState.value = Loadable.Error(e.localizedMessage ?: "Could not prepare audio recap.")
+                _podcastState.value = Loadable.Error(formatFriendlyAiError(e, "Could not prepare audio recap."))
             }
         }
     }
@@ -354,7 +355,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Mock test failed", e)
-                _mockState.value = Loadable.Error(e.localizedMessage ?: "Failed to generate mock test.")
+                _mockState.value = Loadable.Error(formatFriendlyAiError(e, "Failed to generate mock test."))
             }
         }
     }
@@ -393,7 +394,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "PYQ mock failed", e)
-                _mockState.value = Loadable.Error(e.localizedMessage ?: "Failed to generate PYQ test.")
+                _mockState.value = Loadable.Error(formatFriendlyAiError(e, "Failed to generate PYQ test."))
             }
         }
     }
@@ -430,7 +431,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "PDF PYQ mock failed", e)
-                _mockState.value = Loadable.Error(e.localizedMessage ?: "Failed to convert PYQ PDF.")
+                _mockState.value = Loadable.Error(formatFriendlyAiError(e, "Failed to convert PYQ PDF."))
             }
         }
     }
@@ -519,7 +520,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Post-mortem failed", e)
-                _mockPostMortem.value = Loadable.Error(e.localizedMessage ?: "Could not generate report.")
+                _mockPostMortem.value = Loadable.Error(formatFriendlyAiError(e, "Could not generate report."))
             }
         }
     }
@@ -547,7 +548,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Numerical coach failed", e)
-                _numericalState.value = Loadable.Error(e.localizedMessage ?: "Could not analyze numerical.")
+                _numericalState.value = Loadable.Error(formatFriendlyAiError(e, "Could not analyze numerical."))
             }
         }
     }
@@ -568,7 +569,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Diagram quiz failed", e)
-                _diagramState.value = Loadable.Error(e.localizedMessage ?: "Could not create diagram quiz.")
+                _diagramState.value = Loadable.Error(formatFriendlyAiError(e, "Could not create diagram quiz."))
             }
         }
     }
@@ -612,7 +613,7 @@ class MasteryViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Vault generation failed", e)
-                _vaultGenerateState.value = Loadable.Error(e.localizedMessage ?: "Could not generate vault cards.")
+                _vaultGenerateState.value = Loadable.Error(formatFriendlyAiError(e, "Could not generate vault cards."))
             }
         }
     }

@@ -192,6 +192,8 @@ fun PdfAudioReaderScreen(
     val listState = rememberLazyListState()
     val questionFocusRequester = remember { FocusRequester() }
     var activeLineIndex by remember(linesState) { mutableIntStateOf(0) }
+    var lastCompletedLineIndex by remember(linesState) { mutableStateOf<Int?>(null) }
+    var lastCompletedConceptIndex by remember(pageAnalysisState) { mutableStateOf<Int?>(null) }
     var pinnedDoubtLineIndex by remember(linesState) { mutableStateOf<Int?>(null) }
     var autoPlayActive by remember { mutableStateOf(false) }
     var autoReadAfterPageLoad by remember { mutableStateOf(false) }
@@ -615,11 +617,26 @@ fun PdfAudioReaderScreen(
 
         fun speakQuestionOrAdvance() {
             if (token != playbackToken) return
-            if (segment.postQuestion.isNotBlank()) {
-                // Pause auto-advance so the student can answer this checkpoint via voice or text.
+            lastCompletedConceptIndex = segIdx
+            if (segment.postQuestion.isNotBlank() && professorSettings.pauseAfterEachLine) {
+                // Only pause at checkpoint question when student turned on "Pause after each line"
                 autoPlayActive = false
                 conceptStageLabel = "Check question — speak or type your answer!"
                 voiceEngine.speakExplanation(segment.postQuestion, explainLang)
+            } else if (segment.postQuestion.isNotBlank() && autoPlayActive && segIdx + 1 < segments.size) {
+                // Continuous mode: speak the checkpoint question briefly, then auto-continue to the next paragraph!
+                conceptStageLabel = "Check question — continuing to next paragraph..."
+                voiceEngine.speakExplanation(segment.postQuestion, explainLang) {
+                    scope.launch(Dispatchers.Main) {
+                        if (token != playbackToken) return@launch
+                        if (autoPlayActive && segIdx + 1 < segments.size) {
+                            playConceptBlock(segIdx + 1, segments)
+                        } else {
+                            autoPlayActive = false
+                            conceptStageLabel = "Page complete"
+                        }
+                    }
+                }
             } else if (autoPlayActive && segIdx + 1 < segments.size) {
                 playConceptBlock(segIdx + 1, segments)
             } else {
@@ -683,10 +700,11 @@ fun PdfAudioReaderScreen(
                     voiceEngine.speakExplanation(ready.first, ready.second) {
                         scope.launch(Dispatchers.Main) {
                             if (token != playbackToken) return@launch
+                            lastCompletedLineIndex = idx
                             if (professorSettings.pauseAfterEachLine) {
                                 autoPlayActive = false
                                 pinnedDoubtLineIndex = idx
-                                lineStageLabel = "Paused on Line ${idx + 1} — ask doubt or tap Continue"
+                                lineStageLabel = "Paused on Line ${idx + 1} — ask doubt or tap Play for Line ${idx + 2}"
                             } else if (autoPlayActive && idx + 1 < lines.size) {
                                 teachOrReadSequential(idx + 1, lines, forceReadLineFirst)
                             } else {
@@ -723,10 +741,11 @@ fun PdfAudioReaderScreen(
                     voiceEngine.speakExplanation(spokenSummary, resolvedLang) {
                         scope.launch(Dispatchers.Main) {
                             if (token != playbackToken) return@launch
+                            lastCompletedLineIndex = idx
                             if (professorSettings.pauseAfterEachLine) {
                                 autoPlayActive = false
                                 pinnedDoubtLineIndex = idx
-                                lineStageLabel = "Paused on Line ${idx + 1} — ask doubt or tap Continue"
+                                lineStageLabel = "Paused on Line ${idx + 1} — ask doubt or tap Play for Line ${idx + 2}"
                             } else if (autoPlayActive && idx + 1 < lines.size) {
                                 teachOrReadSequential(idx + 1, lines)
                             } else {
@@ -1848,10 +1867,12 @@ fun PdfAudioReaderScreen(
                             onClick = {
                                 if (isConceptModeActive) {
                                     val prev = (activeConceptIndex - 1).coerceAtLeast(0)
+                                    lastCompletedConceptIndex = null
                                     autoPlayActive = true
                                     playConceptBlock(prev, conceptSegments)
                                 } else {
                                     val prev = (activeLineIndex - 1).coerceAtLeast(0)
+                                    lastCompletedLineIndex = null
                                     autoPlayActive = true
                                     teachOrReadSequential(prev, readyLines)
                                 }
@@ -1868,12 +1889,28 @@ fun PdfAudioReaderScreen(
                                         pauseAndAskOnLine(activeLineIndex, readyLines.size, requestFocus = false)
                                     }
                                 } else if (isConceptModeActive) {
+                                    val cur = activeConceptIndex.coerceIn(0, conceptSegments.lastIndex)
+                                    // If current paragraph already finished reading/explaining, advance automatically instead of repeating!
+                                    val target = if (lastCompletedConceptIndex == cur && cur + 1 < conceptSegments.size) {
+                                        cur + 1
+                                    } else {
+                                        cur
+                                    }
+                                    lastCompletedConceptIndex = null
                                     autoPlayActive = true
-                                    playConceptBlock(activeConceptIndex.coerceIn(0, conceptSegments.lastIndex), conceptSegments)
+                                    playConceptBlock(target, conceptSegments)
                                 } else {
+                                    val cur = activeLineIndex.coerceIn(0, readyLines.lastIndex)
+                                    // If current line already finished (e.g. paused after line), Play continues to NEXT line instead of repeating!
+                                    val target = if (lastCompletedLineIndex == cur && cur + 1 < readyLines.size) {
+                                        cur + 1
+                                    } else {
+                                        cur
+                                    }
+                                    lastCompletedLineIndex = null
                                     pinnedDoubtLineIndex = null
                                     autoPlayActive = true
-                                    teachOrReadSequential(activeLineIndex.coerceIn(0, readyLines.lastIndex), readyLines)
+                                    teachOrReadSequential(target, readyLines)
                                 }
                             },
                             modifier = Modifier.testTag("reader_play_pause_button"),
@@ -1891,10 +1928,12 @@ fun PdfAudioReaderScreen(
                             onClick = {
                                 if (isConceptModeActive) {
                                     val next = (activeConceptIndex + 1).coerceAtMost(conceptSegments.lastIndex)
+                                    lastCompletedConceptIndex = null
                                     autoPlayActive = true
                                     playConceptBlock(next, conceptSegments)
                                 } else {
                                     val next = (activeLineIndex + 1).coerceAtMost(readyLines.lastIndex)
+                                    lastCompletedLineIndex = null
                                     pinnedDoubtLineIndex = null
                                     autoPlayActive = true
                                     teachOrReadSequential(next, readyLines)
