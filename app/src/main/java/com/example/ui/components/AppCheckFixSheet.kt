@@ -71,7 +71,7 @@ fun AiErrorBanner(
     onRetry: (() -> Unit)? = null,
 ) {
     var showFixSheet by remember { mutableStateOf(false) }
-    val showAppCheckFix = isAppCheckErrorText(message)
+    val showAppCheckFix = BuildConfig.DEBUG && isAppCheckErrorText(message)
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -385,6 +385,12 @@ fun AppCheckFixSheet(
             } else if (isEmulator) {
                 Text(
                     text = "AI Studio emulator debug token active hai — emulator par sab automatic verify hota hai.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = "Play Integrity security verification is active for Google Play Store releases.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

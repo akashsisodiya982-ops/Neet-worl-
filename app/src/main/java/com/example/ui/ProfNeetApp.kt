@@ -606,15 +606,17 @@ fun ProfNeetApp() {
                     }
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        showSettingsSheet = false
-                        showAppCheckSheet = true
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Firebase App Check (${com.example.util.activeAppCheckProvider})")
+                if (com.example.BuildConfig.DEBUG) {
+                    OutlinedButton(
+                        onClick = {
+                            showSettingsSheet = false
+                            showAppCheckSheet = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Firebase App Check (${com.example.util.activeAppCheckProvider})")
+                    }
                 }
 
                 OutlinedButton(
@@ -633,7 +635,7 @@ fun ProfNeetApp() {
                 ) {
                     Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Reset Local Test Data")
+                    Text("Clear Local Study Data")
                 }
             }
         }
