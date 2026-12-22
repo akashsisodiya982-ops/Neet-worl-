@@ -25,4 +25,8 @@
     <string name="cd_voice_prev">Previous line</string>
     <string name="cd_voice_next">Next line</string>
     <string name="cd_voice_mic">Ask cross-question by voice</string>
+    <string name="settings_subtitle">Saved locally on device • No account required</string>
+    <string name="settings_privacy_button">Privacy Policy &amp; Disclaimer</string>
+    <string name="settings_about_title">About &amp; Privacy</string>
+    <string name="privacy_policy_url" translatable="false">https://akashsisodiya982-ops.github.io/Neet-worl-/privacy-policy.html</string>
 </resources>

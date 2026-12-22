@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,6 +77,7 @@ import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
 import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
+import com.example.ui.components.PrivacyAndAboutSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.ui.screens.DrillScreen
 import com.example.ui.screens.MentorChatScreen
@@ -199,6 +201,7 @@ fun ProfNeetApp() {
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showFormulaVault by remember { mutableStateOf(false) }
     var showAppCheckSheet by remember { mutableStateOf(false) }
+    var showPrivacySheet by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
     LaunchedEffect(snackbarMsg) {
@@ -440,7 +443,7 @@ fun ProfNeetApp() {
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
-                        text = "Direct-use testing mode • Saved locally on device",
+                        text = stringResource(R.string.settings_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
@@ -606,6 +609,21 @@ fun ProfNeetApp() {
                     }
                 }
 
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
+                        showPrivacySheet = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("privacy_policy_button"),
+                ) {
+                    Icon(Icons.Rounded.PrivacyTip, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_privacy_button))
+                }
+
                 if (com.example.BuildConfig.DEBUG) {
                     OutlinedButton(
                         onClick = {
@@ -671,5 +689,9 @@ fun ProfNeetApp() {
 
     if (showAppCheckSheet) {
         AppCheckFixSheet(onDismiss = { showAppCheckSheet = false })
+    }
+
+    if (showPrivacySheet) {
+        PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
     }
 }
