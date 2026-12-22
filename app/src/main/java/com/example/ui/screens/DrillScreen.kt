@@ -77,6 +77,7 @@ import com.example.data.FullNtaSyllabus
 import com.example.data.NeetSubject
 import com.example.data.NeetSyllabus
 import com.example.data.TeachingLanguage
+import com.example.ui.components.AiErrorBanner
 import com.example.ui.components.DiagramQuizPanel
 import com.example.ui.components.MockExamPanel
 import com.example.ui.components.NumericalCoachPanel
@@ -372,18 +373,7 @@ private fun DrillSection(
             }
             DrillUiState.Loading -> Unit
             is DrillUiState.Error -> {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = drillState.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                AiErrorBanner(message = drillState.message)
             }
             is DrillUiState.Ready -> {
                 val q = drillState.question
@@ -655,18 +645,7 @@ private fun DoubtSolverSection(
         when (doubtState) {
             DoubtUiState.Idle, DoubtUiState.Loading -> Unit
             is DoubtUiState.Error -> {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = doubtState.message,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                AiErrorBanner(message = doubtState.message)
             }
             is DoubtUiState.Success -> {
                 val r = doubtState.result

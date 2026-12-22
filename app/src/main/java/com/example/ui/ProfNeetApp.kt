@@ -74,6 +74,7 @@ import com.example.data.LocalStudyStore
 import com.example.data.NeetSubject
 import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
+import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.ui.screens.DrillScreen
@@ -197,6 +198,7 @@ fun ProfNeetApp() {
     val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showFormulaVault by remember { mutableStateOf(false) }
+    var showAppCheckSheet by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
     LaunchedEffect(snackbarMsg) {
@@ -607,6 +609,17 @@ fun ProfNeetApp() {
                 OutlinedButton(
                     onClick = {
                         showSettingsSheet = false
+                        showAppCheckSheet = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Firebase App Check (${com.example.util.activeAppCheckProvider})")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
                         vm.clearAllTestData()
                     },
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -652,5 +665,9 @@ fun ProfNeetApp() {
             onShowMessage = vm::showMessage,
             onDismiss = { showFormulaVault = false },
         )
+    }
+
+    if (showAppCheckSheet) {
+        AppCheckFixSheet(onDismiss = { showAppCheckSheet = false })
     }
 }

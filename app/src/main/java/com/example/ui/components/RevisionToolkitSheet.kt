@@ -442,20 +442,7 @@ private fun <T> LoadableHost(
             }
         }
         is Loadable.Error -> {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(state.message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = onRetry, modifier = Modifier.height(48.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Retry")
-                    }
-                }
-            }
+            AiErrorBanner(message = state.message, onRetry = onRetry)
         }
         is Loadable.Ready -> content(state.data)
     }
@@ -895,7 +882,7 @@ private fun FeynmanView(
                 }
             }
         } else if (state is Loadable.Error) {
-            Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            AiErrorBanner(message = state.message)
         }
     }
 }

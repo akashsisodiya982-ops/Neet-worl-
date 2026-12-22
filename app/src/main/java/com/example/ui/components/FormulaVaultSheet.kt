@@ -226,18 +226,7 @@ fun FormulaVaultSheet(
             }
 
             if (aiLoadState is Loadable.Error) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = (aiLoadState as Loadable.Error).message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
+                AiErrorBanner(message = (aiLoadState as Loadable.Error).message)
             }
 
             // Subject + Kind chips

@@ -466,11 +466,7 @@ fun PyqTestPanel(
                 }
 
                 if (mockState is Loadable.Error) {
-                    Text(
-                        text = mockState.message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    AiErrorBanner(message = mockState.message)
                 }
             }
         }

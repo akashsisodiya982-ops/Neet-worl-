@@ -77,6 +77,7 @@ import com.example.data.NeetSyllabus
 import com.example.data.SessionMessage
 import com.example.data.StudySession
 import com.example.data.TeachingLanguage
+import com.example.ui.components.AiErrorBanner
 import com.example.ui.components.FormattedProfessorText
 import com.example.util.loadScaledBitmap
 import com.example.viewmodel.ChatSendState
@@ -288,18 +289,7 @@ fun MentorChatScreen(
                 }
                 is ChatSendState.Error -> {
                     item(key = "error") {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = chatSendState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
+                        AiErrorBanner(message = chatSendState.message)
                     }
                 }
                 ChatSendState.Idle -> Unit

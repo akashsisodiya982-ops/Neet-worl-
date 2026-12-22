@@ -110,6 +110,7 @@ import com.example.data.ProfessorVoiceSettings
 import com.example.data.ReaderStudyMode
 import com.example.data.ReaderVoiceLanguage
 import com.example.data.TeachingLanguage
+import com.example.ui.components.AiErrorBanner
 import com.example.ui.components.ConceptBlockCard
 import com.example.ui.components.PassageStudySheet
 import com.example.ui.components.PinnedPdfBookViewer
@@ -1011,18 +1012,7 @@ fun PdfAudioReaderScreen(
                     }
                     is ReaderLinesUiState.Error -> {
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = linesState.message,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(14.dp),
-                                )
-                            }
+                            AiErrorBanner(message = linesState.message)
                         }
                     }
                     is ReaderLinesUiState.Ready -> {
@@ -1257,31 +1247,10 @@ fun PdfAudioReaderScreen(
                                 }
                                 is PageAnalysisUiState.Error -> {
                                     item {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = MaterialTheme.colorScheme.errorContainer,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = pageAnalysisState.message,
-                                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                OutlinedButton(
-                                                    onClick = onReanalyzePage,
-                                                    modifier = Modifier.height(48.dp),
-                                                ) {
-                                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Retry")
-                                                }
-                                            }
-                                        }
+                                        AiErrorBanner(
+                                            message = pageAnalysisState.message,
+                                            onRetry = onReanalyzePage,
+                                        )
                                     }
                                 }
                                 is PageAnalysisUiState.Ready -> {
@@ -1646,17 +1615,7 @@ fun PdfAudioReaderScreen(
                                 }
                             }
                             is LineExplainUiState.Error -> {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = explainState.message,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(14.dp),
-                                    )
-                                }
+                                AiErrorBanner(message = explainState.message)
                             }
                             is LineExplainUiState.Ready -> {
                                 val r = explainState.result

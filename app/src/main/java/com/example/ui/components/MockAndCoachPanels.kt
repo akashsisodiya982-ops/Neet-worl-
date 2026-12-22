@@ -186,7 +186,7 @@ fun MockExamPanel(
                             }
                         }
                         if (mockState is Loadable.Error) {
-                            Text(mockState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            AiErrorBanner(message = mockState.message)
                         }
                     }
                 }
@@ -516,7 +516,7 @@ fun NumericalCoachPanel(
                 }
             }
         } else if (state is Loadable.Error) {
-            Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            AiErrorBanner(message = state.message)
         }
     }
 }
@@ -646,7 +646,7 @@ fun DiagramQuizPanel(
                 }
             }
         } else if (state is Loadable.Error) {
-            Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            AiErrorBanner(message = state.message)
         }
     }
 }
