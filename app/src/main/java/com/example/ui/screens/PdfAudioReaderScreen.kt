@@ -59,7 +59,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -1139,7 +1139,7 @@ fun PdfAudioReaderScreen(
                                             Triple(ToolkitTab.FLOWCHART, "Flowchart", Icons.Rounded.AccountTree),
                                             Triple(ToolkitTab.PAGE_QUIZ, "Page Quiz", Icons.Rounded.Quiz),
                                             Triple(ToolkitTab.TRAPS, "Traps", Icons.Rounded.WarningAmber),
-                                            Triple(ToolkitTab.DEPTH, "Depth", Icons.Rounded.TrendingUp),
+                                            Triple(ToolkitTab.DEPTH, "Depth", Icons.AutoMirrored.Rounded.TrendingUp),
                                             Triple(ToolkitTab.FEYNMAN, "Feynman", Icons.Rounded.RecordVoiceOver),
                                             Triple(ToolkitTab.MNEMONICS, "Tricks", Icons.Rounded.Style),
                                             Triple(ToolkitTab.CHEATSHEET, "Cheat Sheet", Icons.Rounded.AutoAwesome),

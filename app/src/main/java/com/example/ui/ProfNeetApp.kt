@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.billing.BillingManager
 import com.example.data.LocalStudyStore
 import com.example.data.NeetSubject
 import com.example.data.ProfNeetAiService
@@ -79,6 +82,8 @@ import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
 import com.example.ui.components.PrivacyAndAboutSheet
 import com.example.ui.components.RevisionToolkitSheet
+import com.example.ui.components.SubscriptionPaywallGate
+import com.example.ui.components.SubscriptionPaywallSheet
 import com.example.ui.screens.DrillScreen
 import com.example.ui.screens.MentorChatScreen
 import com.example.ui.screens.NcertBooksScreen
@@ -142,6 +147,8 @@ private val Destinations = listOf(
 fun ProfNeetApp() {
     val context = LocalContext.current
     val sharedStore = remember(context) { LocalStudyStore(context.applicationContext) }
+    val billingManager = remember(context) { BillingManager(context.applicationContext) }
+    val subscriptionState by billingManager.state.collectAsStateWithLifecycle()
 
     val vm: ProfNeetViewModel = viewModel(
         factory = viewModelFactory {
@@ -202,7 +209,26 @@ fun ProfNeetApp() {
     var showFormulaVault by remember { mutableStateOf(false) }
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
+    var showPaywallSheet by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
+
+    DisposableEffect(billingManager, vm, masteryVm) {
+        billingManager.startConnection()
+        val gate: () -> Boolean = {
+            val allowed = billingManager.hasProAccess()
+            if (!allowed) showPaywallSheet = true
+            allowed
+        }
+        vm.onRequireProAccess = gate
+        masteryVm.onRequireProAccess = gate
+        onDispose {
+            vm.onRequireProAccess = null
+            masteryVm.onRequireProAccess = null
+            billingManager.endConnection()
+        }
+    }
+
+    val isLockedBehindPaywall = !com.example.BuildConfig.DEBUG && !subscriptionState.isSubscribed
 
     LaunchedEffect(snackbarMsg) {
         if (!snackbarMsg.isNullOrBlank()) {
@@ -212,12 +238,25 @@ fun ProfNeetApp() {
     }
 
     // Back handler closes reader first, or returns secondary tabs to Study home
-    BackHandler(enabled = isInReader || selectedTab != MainTab.STUDY) {
+    BackHandler(enabled = !isLockedBehindPaywall && (isInReader || selectedTab != MainTab.STUDY)) {
         if (isInReader) {
             vm.closeChapterReader()
         } else {
             vm.selectTab(MainTab.STUDY)
         }
+    }
+
+    if (isLockedBehindPaywall) {
+        SubscriptionPaywallGate(
+            state = subscriptionState,
+            onStartSubscription = { activity -> billingManager.launchSubscriptionFlow(activity) },
+            onRestorePurchases = { billingManager.restorePurchases() },
+            onOpenPrivacy = { showPrivacySheet = true },
+        )
+        if (showPrivacySheet) {
+            PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
+        }
+        return
     }
 
     val profile = (profileState as? DataUiState.Success)?.data
@@ -317,6 +356,11 @@ fun ProfNeetApp() {
                             },
                             onOpenFormulaVault = { showFormulaVault = true },
                             onOpenNotebook = { vm.selectTab(MainTab.NOTEBOOK) },
+                            subscriptionState = subscriptionState,
+                            onOpenSubscription = {
+                                billingManager.refreshCatalogAndPurchases()
+                                showPaywallSheet = true
+                            },
                         )
 
                         MainTab.BOOKS -> {
@@ -612,6 +656,28 @@ fun ProfNeetApp() {
                 OutlinedButton(
                     onClick = {
                         showSettingsSheet = false
+                        billingManager.refreshCatalogAndPurchases()
+                        showPaywallSheet = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_subscription_button"),
+                ) {
+                    Icon(Icons.Rounded.WorkspacePremium, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        if (subscriptionState.isSubscribed) {
+                            "Prof. NEET Pro (Active)"
+                        } else {
+                            "Upgrade to Pro (${subscriptionState.introPriceText})"
+                        }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
                         showPrivacySheet = true
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -693,5 +759,17 @@ fun ProfNeetApp() {
 
     if (showPrivacySheet) {
         PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
+    }
+
+    if (showPaywallSheet) {
+        SubscriptionPaywallSheet(
+            state = subscriptionState,
+            onStartSubscription = { activity -> billingManager.launchSubscriptionFlow(activity) },
+            onRestorePurchases = { billingManager.restorePurchases() },
+            onDismiss = {
+                billingManager.clearTransientMessage()
+                showPaywallSheet = false
+            },
+        )
     }
 }

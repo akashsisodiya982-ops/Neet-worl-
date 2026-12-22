@@ -146,7 +146,10 @@ class MasteryViewModel(
         }
     }
 
+    var onRequireProAccess: (() -> Boolean)? = null
+
     fun loadFlowchart(topicTitle: String, pageLines: List<String>, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         _flowchartState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -163,6 +166,7 @@ class MasteryViewModel(
     }
 
     fun loadMnemonics(topicTitle: String, pageLines: List<String>, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         _mnemonicsState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -179,6 +183,7 @@ class MasteryViewModel(
     }
 
     fun loadCheatSheet(topicTitle: String, pageLines: List<String>, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         _cheatSheetState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -195,6 +200,7 @@ class MasteryViewModel(
     }
 
     fun loadDepthLadder(topicTitle: String, activeLine: String, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         val focus = activeLine.ifBlank { topicTitle }
         _depthState.value = Loadable.Loading
         viewModelScope.launch {
@@ -218,6 +224,7 @@ class MasteryViewModel(
         onSpokenReady: (String) -> Unit = {},
     ) {
         if (studentExplanation.isBlank()) return
+        if (onRequireProAccess?.invoke() == false) return
         _feynmanState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -234,6 +241,7 @@ class MasteryViewModel(
     }
 
     fun loadPageTraps(topicTitle: String, pageLines: List<String>, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         _trapsState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -249,6 +257,7 @@ class MasteryViewModel(
     }
 
     fun loadPageQuiz(topicTitle: String, pageLines: List<String>, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         _pageQuizState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -265,6 +274,7 @@ class MasteryViewModel(
     }
 
     fun loadPodcast(topicTitle: String, pageLines: List<String>, language: TeachingLanguage) {
+        if (onRequireProAccess?.invoke() == false) return
         _podcastState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -325,6 +335,7 @@ class MasteryViewModel(
         chapterFocus: String,
         language: TeachingLanguage,
     ) {
+        if (onRequireProAccess?.invoke() == false) return
         mockTimerJob?.cancel()
         _mockPostMortem.value = Loadable.Idle
         _mockState.value = Loadable.Loading
@@ -367,6 +378,7 @@ class MasteryViewModel(
         pyqYearLabel: String,
         language: TeachingLanguage,
     ) {
+        if (onRequireProAccess?.invoke() == false) return
         mockTimerJob?.cancel()
         _mockPostMortem.value = Loadable.Idle
         _mockState.value = Loadable.Loading
@@ -405,6 +417,7 @@ class MasteryViewModel(
         questionCount: Int,
         language: TeachingLanguage,
     ) {
+        if (onRequireProAccess?.invoke() == false) return
         mockTimerJob?.cancel()
         _mockPostMortem.value = Loadable.Idle
         _mockState.value = Loadable.Loading
@@ -511,6 +524,7 @@ class MasteryViewModel(
             }
         }
 
+        if (onRequireProAccess?.invoke() == false) return
         _mockPostMortem.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -539,6 +553,7 @@ class MasteryViewModel(
         language: TeachingLanguage,
     ) {
         if (problemText.isBlank() && attachedBitmap == null) return
+        if (onRequireProAccess?.invoke() == false) return
         _numericalState.value = Loadable.Loading
         viewModelScope.launch {
             try {
@@ -559,6 +574,7 @@ class MasteryViewModel(
         userNote: String,
         language: TeachingLanguage,
     ) {
+        if (onRequireProAccess?.invoke() == false) return
         _diagramGrades.value = emptyMap()
         _diagramState.value = Loadable.Loading
         viewModelScope.launch {
@@ -581,6 +597,7 @@ class MasteryViewModel(
         language: TeachingLanguage,
     ) {
         if (studentAnswer.isBlank()) return
+        if (onRequireProAccess?.invoke() == false) return
         _gradingDiagramIndex.value = index
         viewModelScope.launch {
             try {
@@ -599,6 +616,7 @@ class MasteryViewModel(
     // Formula & Named Reaction Pocket Vault
     fun generateMoreVaultCards(query: String, subject: NeetSubject, language: TeachingLanguage) {
         if (query.isBlank()) return
+        if (onRequireProAccess?.invoke() == false) return
         _vaultGenerateState.value = Loadable.Loading
         viewModelScope.launch {
             try {

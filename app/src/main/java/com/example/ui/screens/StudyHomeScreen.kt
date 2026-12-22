@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.billing.SubscriptionUiState
 import com.example.data.DailyMissionState
 import com.example.data.DrillAttempt
 import com.example.data.MockHistorySummary
@@ -101,6 +103,8 @@ fun StudyHomeScreen(
     onOpenRevisionToolkit: (String, NeetSubject) -> Unit = { _, _ -> },
     onOpenFormulaVault: () -> Unit = {},
     onOpenNotebook: () -> Unit = {},
+    subscriptionState: SubscriptionUiState? = null,
+    onOpenSubscription: () -> Unit = {},
 ) {
     var selectedSubject by remember { mutableStateOf(NeetSubject.GENERAL) }
     val filteredChapters = remember(selectedSubject) {
@@ -296,6 +300,78 @@ fun StudyHomeScreen(
                         accent = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+
+            // Prof. NEET Pro Plan Strip (₹10 for 10 days → ₹100/month via Google Play)
+            if (subscriptionState != null) {
+                item {
+                    val isPro = subscriptionState.isSubscribed
+                    Surface(
+                        onClick = onOpenSubscription,
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isPro) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPro) MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_pro_plan_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isPro) Icons.Rounded.CheckCircle else Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                tint = if (isPro) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isPro) {
+                                        "Prof. NEET Pro Active"
+                                    } else {
+                                        "Prof. NEET Pro • ${subscriptionState.introPriceText}"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (isPro) {
+                                        "Unlimited AI Mentor, Drills & PDF Reader unlocked"
+                                    } else {
+                                        "Then ${subscriptionState.recurringPriceText} • UPI, Card & Net Banking"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isPro) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            ) {
+                                Text(
+                                    text = if (isPro) "PRO" else "TRY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPro) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

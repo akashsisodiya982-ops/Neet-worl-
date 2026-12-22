@@ -143,6 +143,9 @@ class ProfNeetViewModel(
         const val STOP_TIMEOUT_MS = 5_000L
     }
 
+    /** Optional subscription gate hooked up by ProfNeetApp using Google Play Billing. */
+    var onRequireProAccess: (() -> Boolean)? = null
+
     // Navigation state
     private val _selectedTab = MutableStateFlow(MainTab.STUDY)
     val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
@@ -398,6 +401,7 @@ class ProfNeetViewModel(
         if (_chatSendState.value is ChatSendState.Thinking ||
             _chatSendState.value is ChatSendState.Streaming
         ) return
+        if (onRequireProAccess?.invoke() == false) return
 
         val promptForModel = text.ifEmpty {
             "Analyze this NEET-UG question/diagram image carefully using the Prof. NEET 4-Part Method."
@@ -499,6 +503,7 @@ class ProfNeetViewModel(
         chapter: String,
         questionType: DrillQuestionType,
     ) {
+        if (onRequireProAccess?.invoke() == false) return
         _drillState.value = DrillUiState.Loading
         val lang = _activeLanguage.value
         viewModelScope.launch {
@@ -576,6 +581,7 @@ class ProfNeetViewModel(
             _snackbarMessage.value = "Enter a question or attach a photo first."
             return
         }
+        if (onRequireProAccess?.invoke() == false) return
         _doubtState.value = DoubtUiState.Loading
         val lang = _activeLanguage.value
         viewModelScope.launch {
@@ -835,6 +841,10 @@ class ProfNeetViewModel(
                 }
 
                 // Pure diagram/photo page fallback — ask Prof. NEET for original paraphrased notes
+                if (onRequireProAccess?.invoke() == false) {
+                    _readerLinesState.value = ReaderLinesUiState.Error("Active Prof. NEET subscription required for AI diagram reading.")
+                    return@launch
+                }
                 _ocrLineBoxes.value = emptyList()
                 val aiLines = aiService.extractLinesFromPdfPage(pageBitmap, chapterTitle)
                 if (aiLines.isEmpty()) {
@@ -988,6 +998,7 @@ class ProfNeetViewModel(
     }
 
     fun loadGuidedChapterLines(chapter: NcertChapterItem) {
+        if (onRequireProAccess?.invoke() == false) return
         lastAnalyzedPageNumber = 1
         _readerLinesState.value = ReaderLinesUiState.Loading
         _lineExplainState.value = LineExplainUiState.Idle
@@ -1032,6 +1043,7 @@ class ProfNeetViewModel(
     fun translateCurrentLines(silent: Boolean = false) {
         val lines = (_readerLinesState.value as? ReaderLinesUiState.Ready)?.lines ?: return
         if (lines.isEmpty() || _isTranslatingLines.value) return
+        if (onRequireProAccess?.invoke() == false) return
         val lang = _readerVoiceLanguage.value
         _isTranslatingLines.value = true
         viewModelScope.launch {
@@ -1094,6 +1106,7 @@ class ProfNeetViewModel(
                 return
             }
         }
+        if (onRequireProAccess?.invoke() == false) return
 
         lineExplainJob?.cancel()
         _lineExplainState.value = LineExplainUiState.Loading(safeIdx)
@@ -1168,6 +1181,7 @@ class ProfNeetViewModel(
      * eliminating the preparing wait gap between consecutive lines.
      */
     private fun prefetchNextLineExplanation(nextIndex: Int) {
+        if (onRequireProAccess?.invoke() == false) return
         val chapter = _activeReaderChapter.value ?: return
         val lines = (_readerLinesState.value as? ReaderLinesUiState.Ready)?.lines ?: return
         if (nextIndex !in lines.indices) return
@@ -1254,6 +1268,7 @@ class ProfNeetViewModel(
             _passageExplainState.value = PassageExplainUiState.Error("Please select some text or pages first.")
             return
         }
+        if (onRequireProAccess?.invoke() == false) return
         val requestedLang = _readerVoiceLanguage.value
         passageExplainJob?.cancel()
         _passageExplainState.value = PassageExplainUiState.Loading
@@ -1299,6 +1314,7 @@ class ProfNeetViewModel(
         val chapter = _activeReaderChapter.value ?: return
         val q = question.trim()
         if (q.isEmpty() || _passageChatBusy.value) return
+        if (onRequireProAccess?.invoke() == false) return
         val requestedLang = _readerVoiceLanguage.value
         val currentHistory = _passageChatMessages.value
         val userMsg = PassageChatMessage(

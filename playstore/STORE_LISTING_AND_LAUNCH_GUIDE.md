@@ -56,7 +56,7 @@ Everything inside the app code, build setup, privacy policy, and store graphics 
 |---|---|
 | **Privacy policy** | `https://akashsisodiya982-ops.github.io/Neet-worl-/privacy-policy.html` |
 | **Ads** | `No, my app does not contain ads` |
-| **App access** | `All functionality is available without special access` (no login required) |
+| **App access** | `All or some functionality is restricted` → Explain: *"Paid-only app using Google Play Billing subscription `prof_neet_pro_monthly` (₹10 for 10-day all-access trial, then ₹100/month). Reviewers can test full access via Google Play License Testing / sandbox subscription."* |
 | **Government apps** | `No` |
 | **Financial features** | `My app doesn't provide any financial features` |
 | **Health apps** | `My app doesn't have any health features` |
@@ -94,4 +94,23 @@ Everything inside the app code, build setup, privacy policy, and store graphics 
    - **Project Settings → Your apps → Prof. NEET (`com.aistudio.profneet.kvrtxm`)** → **Add fingerprint** → Paste that **SHA-256** → Save.
    - **App Check → Apps → Prof. NEET** → Click **Play Integrity** → Enable & Save.
 
-Done! After that, every single user who installs **Prof. NEET** from Google Play Store will work automatically — zero debug tokens, zero manual setup!
+4. **Activate ₹10 (10-Day) + ₹100/Month Payments & Bank Payout**
+   - In **Google Play Console → Setup → Payments profile**, add & verify your **Bank Account** (Google automatically transfers all subscription earnings straight to your bank account — UPI AutoPay, Cards & Net Banking work automatically in India!).
+   - Open **Monetize with Play → Products → Subscriptions → Create subscription**:
+     - **Product ID**: `prof_neet_pro_monthly`
+     - **Name**: `Prof. NEET Pro`
+   - **Add Base Plan**:
+     - **Base Plan ID**: `monthly-100`
+     - **Type**: Auto-renewing, **Billing period**: `1 month`
+     - **Price (India)**: **`₹100.00`** → Activate!
+   - **Add Offer** inside `monthly-100`:
+     - **Offer ID**: `intro-10-for-10days`
+     - **Eligibility**: New customer acquisition
+     - **Phase**: Introductory price → Single payment → **`₹10.00`** for **`10 days`** → Activate!
+   - *(Optional)* Add your Gmail under **License testing** in Play Console to test the checkout flow for free before launch.
+
+5. **Final Play Store Requirements Before Public Release**
+   - Upload **2–8 phone screenshots** taken from the running app (Icon `playstore/app_icon_512.png` and Feature Graphic `playstore/feature_graphic_1024x500.png` are already ready).
+   - If your Play Developer account is a new personal account, complete **Closed Testing with 12 testers opted in for 14 continuous days** before applying for Production access.
+
+Done! After that, every single user who installs **Prof. NEET** from Google Play Store will verify automatically AND pay via Google Play straight into your bank account!
