@@ -465,7 +465,7 @@ async function revokeLinkedKeys(kv, primaryKey, source, message) {
   });
 }
 
-function collectCustomerKeys({ subscriptionId, paymentId, email, phone }) {
+function collectCustomerKeys({ subscriptionId = "", paymentId = "", email = "", phone = "" } = {}) {
   const keys = [];
   if (typeof subscriptionId === "string" && SUBSCRIPTION_ID_RE.test(subscriptionId.trim())) {
     keys.push(`id:${subscriptionId.trim()}`);

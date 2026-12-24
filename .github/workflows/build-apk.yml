@@ -188,9 +188,27 @@ jobs:
           UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
+          if ! printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks; then
+            echo "::error::UPLOAD_KEYSTORE_BASE64 is not valid Base64! Check for extra text (like 'UPLOAD_KEYSTORE_BASE64' at the bottom) or missing characters."
+            exit 1
+          fi
+          if [ ! -s my-upload-key.jks ]; then
+            echo "::error::Decoded my-upload-key.jks is empty. Re-paste UPLOAD_KEYSTORE_BASE64 in GitHub Secrets."
+            exit 1
+          fi
+          echo "Verifying keystore integrity & password..."
+          if ! KEYSTORE_INFO="$(keytool -list -v -keystore my-upload-key.jks -storepass "$UPLOAD_STORE_PASSWORD" -keypass "$UPLOAD_KEY_PASSWORD" 2>&1)"; then
+            echo "$KEYSTORE_INFO"
+            echo "::error::Could not open my-upload-key.jks — either UPLOAD_KEYSTORE_BASE64 is corrupted/incomplete or UPLOAD_STORE_PASSWORD is wrong."
+            exit 1
+          fi
+          if ! echo "$KEYSTORE_INFO" | grep -qi "Alias name: upload$"; then
+            echo "$KEYSTORE_INFO" | grep -i "Alias name:" || true
+            echo "::error::Keystore does not contain alias 'upload'. Recreate key with '-alias upload'."
+            exit 1
+          fi
           echo "Public Website APK certificate fingerprint (add this SHA-256 in Firebase Console!):"
-          keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$UPLOAD_STORE_PASSWORD" -keypass "$UPLOAD_KEY_PASSWORD" | grep -E "SHA1:|SHA256:" || true
+          echo "$KEYSTORE_INFO" | grep -E "SHA1:|SHA256:" || true
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
