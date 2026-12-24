@@ -1,4 +1,4 @@
-name = "prof-neet-payment-verify"
+name = "payment-backend"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
@@ -6,7 +6,7 @@ compatibility_date = "2026-12-01"
 # and replace the id below before deploying with Wrangler CLI.
 [[kv_namespaces]]
 binding = "SUBSCRIPTIONS"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "54baeec4cc1a4cbdb3fff42877345f31"
 
 # Do NOT put secret values here. Set them in Cloudflare Dashboard -> Settings -> Variables & Secrets
 # (or via `npx wrangler secret put <NAME>`):
