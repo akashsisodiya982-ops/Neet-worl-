@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Back up local study data while excluding device-bound App Check and billing caches -->
+    <!-- Only back up local study data; all other prefs (App Check, billing cache) are excluded automatically. -->
     <include domain="sharedpref" path="prof_neet_local_store.xml" />
-    <exclude domain="sharedpref" path="prof_neet_appcheck_meta.xml" />
-    <exclude domain="sharedpref" path="prof_neet_billing_prefs.xml" />
 </full-backup-content>
