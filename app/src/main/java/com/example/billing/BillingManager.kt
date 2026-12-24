@@ -1,368 +1,403 @@
 package com.example.billing
 
-import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.core.content.edit
-import com.android.billingclient.api.AcknowledgePurchaseParams
-import com.android.billingclient.api.BillingClient
-import com.android.billingclient.api.BillingClientStateListener
-import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.BillingResult
-import com.android.billingclient.api.PendingPurchasesParams
-import com.android.billingclient.api.ProductDetails
-import com.android.billingclient.api.Purchase
-import com.android.billingclient.api.PurchasesUpdatedListener
-import com.android.billingclient.api.QueryProductDetailsParams
-import com.android.billingclient.api.QueryPurchasesParams
 import com.example.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.ceil
+
+enum class SubscriptionPhase {
+    TRIAL_OFFER,   // New user: show ₹10 for 10 days trial screen
+    ACTIVE,        // Active verified trial or monthly plan
+    RENEWAL_DUE,   // 10-day trial finished (or plan expired): auto-show ₹100 / month screen
+}
 
 data class SubscriptionUiState(
     val isConnected: Boolean = false,
     val isSubscribed: Boolean = false,
     val isPending: Boolean = false,
     val isLoading: Boolean = false,
+    val hasUsedTrial: Boolean = false,
+    val phase: SubscriptionPhase = SubscriptionPhase.TRIAL_OFFER,
+    val daysRemaining: Int = 0,
     val activePlanLabel: String = "Trial Required",
     val introPriceText: String = "₹10 for 10 days",
     val recurringPriceText: String = "₹100 / month",
     val hasIntroOffer: Boolean = true,
-    val productReady: Boolean = false,
+    val checkoutConfigured: Boolean = false,
+    val verifyConfigured: Boolean = false,
+    val expiresAtMs: Long = 0L,
+    val savedIdentifier: String = "",
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
 
 /**
- * Real Google Play Billing subscription manager for Prof. NEET Pro.
+ * Direct Website APK Subscription Manager (NO Google Play Console / NO Play Billing fee).
  *
- * Paid-only model (no free tier):
- * - Subscription Product ID: prof_neet_pro_monthly
- * - Base Plan ID: monthly-100 (₹100/month, auto-renewing)
- * - Intro Offer ID: intro-10-for-10days (Single payment, ₹10 for 10 days — unlocks all features)
+ * Uses configurable HTTPS payment gateway URLs injected via BuildConfig (from .env / GitHub Secrets):
+ * - SUBSCRIPTION_CHECKOUT_URL: Hosted Razorpay / Cashfree / PhonePe PG checkout link
+ *   (₹10 for 10 days trial → ₹100/month auto-renewing via UPI AutoPay, Card, Net Banking).
+ * - PAYMENT_VERIFY_URL: Server endpoint returning JSON:
+ *   { "active": true|false, "plan": "...", "expiresAtMs": <epochMillis>, "trialUsed": true|false }
  *
- * Payments collected via Google Play Billing (UPI AutoPay, Cards, Net Banking in India)
- * are automatically paid out to the developer's linked bank account in Play Console.
+ * Automatic phase transition:
+ * - First-time user -> TRIAL_OFFER (₹10 for 10 days)
+ * - Verified active payment -> ACTIVE (shows remaining days)
+ * - After 10 days expire (locally or confirmed via server trialUsed=true) -> RENEWAL_DUE (₹100 / month)
+ *
+ * Security: No private payment secrets are ever bundled inside the APK, and there is no
+ * client-side fake unlock button — entitlement is granted only when PAYMENT_VERIFY_URL
+ * confirms an active, unexpired subscription.
  */
-class BillingManager(context: Context) : PurchasesUpdatedListener {
+class BillingManager(context: Context) {
 
     private val appContext = context.applicationContext ?: context
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _state = MutableStateFlow(
-        SubscriptionUiState(
-            isSubscribed = prefs.getBoolean(KEY_LAST_VERIFIED_ACTIVE, false),
-            activePlanLabel = if (prefs.getBoolean(KEY_LAST_VERIFIED_ACTIVE, false)) {
-                "Prof. NEET Pro"
-            } else {
-                "Trial Required"
-            },
-        )
-    )
+    private val checkoutUrl: String = BuildConfig.SUBSCRIPTION_CHECKOUT_URL.trim()
+        .takeIf { it.startsWith("https://", ignoreCase = true) }
+        .orEmpty()
+
+    private val verifyUrl: String = BuildConfig.PAYMENT_VERIFY_URL.trim()
+        .takeIf { it.startsWith("https://", ignoreCase = true) }
+        .orEmpty()
+
+    private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<SubscriptionUiState> = _state.asStateFlow()
 
-    private var cachedProductDetails: ProductDetails? = null
-    private var selectedOfferToken: String? = null
+    private fun computePhase(active: Boolean, trialUsed: Boolean): SubscriptionPhase = when {
+        active -> SubscriptionPhase.ACTIVE
+        trialUsed -> SubscriptionPhase.RENEWAL_DUE
+        else -> SubscriptionPhase.TRIAL_OFFER
+    }
 
-    private val billingClient: BillingClient = BillingClient.newBuilder(appContext)
-        .setListener(this)
-        .enablePendingPurchases(
-            PendingPurchasesParams.newBuilder()
-                .enableOneTimeProducts()
-                .enablePrepaidPlans()
-                .build()
+    private fun computeDaysRemaining(expiresAtMs: Long, nowMs: Long = System.currentTimeMillis()): Int {
+        if (expiresAtMs <= nowMs) return 0
+        val diff = expiresAtMs - nowMs
+        return ceil(diff.toDouble() / DAY_MS.toDouble()).toInt().coerceAtLeast(1)
+    }
+
+    private fun loadInitialState(): SubscriptionUiState {
+        val now = System.currentTimeMillis()
+        val savedExpiry = prefs.getLong(KEY_EXPIRES_AT_MS, 0L)
+        val savedId = prefs.getString(KEY_IDENTIFIER, "").orEmpty()
+        val trialUsed = prefs.getBoolean(KEY_TRIAL_USED, false) || savedExpiry > 0L
+        val active = savedExpiry > now
+        val phase = computePhase(active = active, trialUsed = trialUsed)
+        val daysLeft = if (active) computeDaysRemaining(savedExpiry, now) else 0
+        val plan = if (active) {
+            prefs.getString(KEY_PLAN_LABEL, "Prof. NEET Pro").orEmpty().ifBlank { "Prof. NEET Pro" }
+        } else if (phase == SubscriptionPhase.RENEWAL_DUE) {
+            "Monthly Recharge Due"
+        } else {
+            "Trial Required"
+        }
+        return SubscriptionUiState(
+            isConnected = checkoutUrl.isNotEmpty() && verifyUrl.isNotEmpty(),
+            isSubscribed = active,
+            hasUsedTrial = trialUsed,
+            phase = phase,
+            daysRemaining = daysLeft,
+            hasIntroOffer = phase == SubscriptionPhase.TRIAL_OFFER,
+            activePlanLabel = plan,
+            expiresAtMs = savedExpiry,
+            savedIdentifier = savedId,
+            checkoutConfigured = checkoutUrl.isNotEmpty(),
+            verifyConfigured = verifyUrl.isNotEmpty(),
+            statusMessage = when {
+                active && daysLeft == 1 -> "$plan active • 1 day left (until ${formatDate(savedExpiry)})"
+                active -> "$plan active • $daysLeft days left (until ${formatDate(savedExpiry)})"
+                phase == SubscriptionPhase.RENEWAL_DUE -> "Your 10-day trial has ended. Recharge ₹100/month to continue."
+                checkoutUrl.isEmpty() -> "Direct UPI / Card checkout link is not connected in this APK yet."
+                else -> null
+            },
         )
-        .build()
+    }
 
     fun startConnection() {
-        if (billingClient.isReady) {
-            refreshCatalogAndPurchases()
-            return
-        }
-        _state.value = _state.value.copy(isLoading = true, errorMessage = null)
-        try {
-            billingClient.startConnection(object : BillingClientStateListener {
-                override fun onBillingSetupFinished(result: BillingResult) {
-                    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                        _state.value = _state.value.copy(
-                            isConnected = true,
-                            isLoading = false,
-                            errorMessage = null,
-                        )
-                        refreshCatalogAndPurchases()
-                    } else {
-                        Log.w(TAG, "Billing setup unavailable: ${result.responseCode} ${result.debugMessage}")
-                        _state.value = _state.value.copy(
-                            isConnected = false,
-                            isLoading = false,
-                            productReady = false,
-                            statusMessage = "Google Play Billing is unavailable on this install. Please install Prof. NEET from Google Play Store.",
-                        )
-                    }
-                }
+        refreshCatalogAndPurchases()
+    }
 
-                override fun onBillingServiceDisconnected() {
-                    _state.value = _state.value.copy(isConnected = false)
-                }
-            })
-        } catch (e: Exception) {
-            Log.e(TAG, "BillingClient startConnection failed", e)
-            _state.value = _state.value.copy(
-                isConnected = false,
-                isLoading = false,
-                productReady = false,
-                statusMessage = "Google Play Billing could not connect on this device.",
+    /**
+     * Re-checks local expiry clock immediately so the app automatically switches from
+     * ACTIVE -> RENEWAL_DUE (₹100/month screen) the moment the 10-day trial finishes.
+     */
+    fun checkExpiryNow() {
+        val now = System.currentTimeMillis()
+        val savedExpiry = prefs.getLong(KEY_EXPIRES_AT_MS, 0L)
+        val trialUsed = prefs.getBoolean(KEY_TRIAL_USED, false) || savedExpiry > 0L
+        val active = savedExpiry > now
+        val phase = computePhase(active = active, trialUsed = trialUsed)
+        val daysLeft = if (active) computeDaysRemaining(savedExpiry, now) else 0
+        val current = _state.value
+        if (current.isSubscribed != active || current.phase != phase || current.daysRemaining != daysLeft) {
+            _state.value = current.copy(
+                isSubscribed = active,
+                hasUsedTrial = trialUsed,
+                phase = phase,
+                daysRemaining = daysLeft,
+                hasIntroOffer = phase == SubscriptionPhase.TRIAL_OFFER,
+                expiresAtMs = savedExpiry,
+                activePlanLabel = when {
+                    active -> prefs.getString(KEY_PLAN_LABEL, "Prof. NEET Pro").orEmpty().ifBlank { "Prof. NEET Pro" }
+                    phase == SubscriptionPhase.RENEWAL_DUE -> "Monthly Recharge Due"
+                    else -> "Trial Required"
+                },
+                statusMessage = when {
+                    active && daysLeft == 1 -> "Active • 1 day left (until ${formatDate(savedExpiry)})"
+                    active -> "Active • $daysLeft days left (until ${formatDate(savedExpiry)})"
+                    phase == SubscriptionPhase.RENEWAL_DUE -> "Your 10-day trial has ended. Recharge ₹100/month to continue."
+                    else -> current.statusMessage
+                },
             )
         }
+    }
+
+    /**
+     * Called right after Firebase Phone OTP login succeeds so the user's verified phone number
+     * auto-prefills the verification box and silently restores any active plan or expired-trial state.
+     */
+    fun onPhoneVerified(phone10Digits: String) {
+        val cleaned = phone10Digits.filter { it.isDigit() }.takeLast(10)
+        if (cleaned.length != 10) return
+        val existingId = prefs.getString(KEY_IDENTIFIER, "").orEmpty()
+        if (existingId.isBlank()) {
+            prefs.edit { putString(KEY_IDENTIFIER, cleaned) }
+            _state.value = _state.value.copy(savedIdentifier = cleaned)
+        }
+        if (verifyUrl.isNotEmpty()) {
+            verifySubscription(cleaned, silent = true)
+        }
+    }
+
+    /**
+     * Clears local unlocked session when the user signs out to switch phone numbers.
+     * Server-side KV still enforces trialUsed per verified phone number.
+     */
+    fun clearOnSignOut() {
+        prefs.edit {
+            remove(KEY_EXPIRES_AT_MS)
+            remove(KEY_PLAN_LABEL)
+            remove(KEY_IDENTIFIER)
+            remove(KEY_TRIAL_USED)
+        }
+        _state.value = loadInitialState()
     }
 
     fun refreshCatalogAndPurchases() {
-        if (!billingClient.isReady) {
-            startConnection()
-            return
+        checkExpiryNow()
+        val savedId = prefs.getString(KEY_IDENTIFIER, "").orEmpty()
+        _state.value = _state.value.copy(
+            isConnected = checkoutUrl.isNotEmpty() && verifyUrl.isNotEmpty(),
+            checkoutConfigured = checkoutUrl.isNotEmpty(),
+            verifyConfigured = verifyUrl.isNotEmpty(),
+        )
+        if (savedId.isNotBlank() && verifyUrl.isNotEmpty()) {
+            verifySubscription(savedId, silent = true)
         }
-        querySubscriptionDetails()
-        queryActivePurchases(userTriggered = false)
     }
 
     fun restorePurchases() {
-        if (!billingClient.isReady) {
+        val savedId = prefs.getString(KEY_IDENTIFIER, "").orEmpty()
+        if (savedId.isBlank()) {
             _state.value = _state.value.copy(
-                statusMessage = "Connecting to Google Play Store to verify your subscription..."
+                errorMessage = "Enter the Email, Phone, or Payment ID used during payment, then tap Verify."
             )
-            startConnection()
             return
         }
-        queryActivePurchases(userTriggered = true)
+        verifySubscription(savedId, silent = false)
     }
 
-    private fun querySubscriptionDetails() {
-        val productList = listOf(
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId(PRODUCT_ID_PRO_MONTHLY)
-                .setProductType(BillingClient.ProductType.SUBS)
-                .build()
-        )
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(productList)
-            .build()
-
-        billingClient.queryProductDetailsAsync(params) { billingResult, queryResult ->
-            if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-                Log.w(TAG, "queryProductDetails failed: ${billingResult.responseCode} ${billingResult.debugMessage}")
-                _state.value = _state.value.copy(
-                    productReady = false,
-                    statusMessage = "Plan details will load once '$PRODUCT_ID_PRO_MONTHLY' is active in Google Play Console.",
-                )
-                return@queryProductDetailsAsync
-            }
-
-            val details = queryResult.productDetailsList.firstOrNull {
-                it.productId == PRODUCT_ID_PRO_MONTHLY
-            }
-            if (details == null) {
-                _state.value = _state.value.copy(
-                    productReady = false,
-                    statusMessage = "Subscription '$PRODUCT_ID_PRO_MONTHLY' is not yet active in Google Play Console.",
-                )
-                return@queryProductDetailsAsync
-            }
-
-            cachedProductDetails = details
-            val offers = details.subscriptionOfferDetails.orEmpty()
-
-            // Prefer the intro trial offer (₹10 for 10 days), otherwise fall back to base plan (₹100/month).
-            val preferredOffer = offers.firstOrNull { it.offerId == OFFER_ID_INTRO_10D }
-                ?: offers.firstOrNull { it.pricingPhases.pricingPhaseList.size >= 2 }
-                ?: offers.firstOrNull { it.basePlanId == BASE_PLAN_MONTHLY }
-                ?: offers.firstOrNull()
-
-            selectedOfferToken = preferredOffer?.offerToken
-
-            val phases = preferredOffer?.pricingPhases?.pricingPhaseList.orEmpty()
-            val introPhase = if (phases.size >= 2) phases.first() else null
-            val recurringPhase = phases.lastOrNull()
-
-            val introLabel = introPhase?.let {
-                "${it.formattedPrice} for ${humanPeriod(it.billingPeriod)}"
-            } ?: "₹10 for 10 days"
-
-            val recurringLabel = recurringPhase?.let {
-                "${it.formattedPrice} / ${humanPeriod(it.billingPeriod)}"
-            } ?: "₹100 / month"
-
+    fun openCheckout(context: Context) {
+        if (checkoutUrl.isEmpty()) {
             _state.value = _state.value.copy(
-                productReady = selectedOfferToken != null,
-                hasIntroOffer = introPhase != null,
-                introPriceText = introLabel,
-                recurringPriceText = recurringLabel,
+                errorMessage = "Payment link is not set yet. Add SUBSCRIPTION_CHECKOUT_URL (Razorpay/Cashfree link) in GitHub Secrets and rebuild the APK."
+            )
+            return
+        }
+        val isRenewal = _state.value.phase == SubscriptionPhase.RENEWAL_DUE
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            _state.value = _state.value.copy(
+                statusMessage = if (isRenewal) {
+                    "After completing your ₹100/month recharge, return here and tap Verify Payment."
+                } else {
+                    "After completing your ₹10 trial payment, return here and tap Verify Payment."
+                },
+                errorMessage = null,
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to open checkout URL", e)
+            _state.value = _state.value.copy(
+                errorMessage = "Could not open browser for payment. Please check your device browser."
+            )
+        }
+    }
+
+    fun verifySubscription(rawIdentifier: String, silent: Boolean = false) {
+        val identifier = rawIdentifier.trim()
+        if (identifier.isEmpty()) {
+            if (!silent) {
+                _state.value = _state.value.copy(
+                    errorMessage = "Please enter the Email, Phone number, or Payment ID used for checkout."
+                )
+            }
+            return
+        }
+        if (verifyUrl.isEmpty()) {
+            if (!silent) {
+                _state.value = _state.value.copy(
+                    errorMessage = "Payment verification server is not connected yet. Set PAYMENT_VERIFY_URL in GitHub Secrets and rebuild the APK."
+                )
+            }
+            return
+        }
+
+        prefs.edit { putString(KEY_IDENTIFIER, identifier) }
+        if (!silent) {
+            _state.value = _state.value.copy(
+                isLoading = true,
+                savedIdentifier = identifier,
                 statusMessage = null,
                 errorMessage = null,
             )
         }
-    }
 
-    private fun queryActivePurchases(userTriggered: Boolean) {
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.SUBS)
-            .build()
-
-        billingClient.queryPurchasesAsync(params) { billingResult, purchases ->
-            if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-                if (userTriggered) {
-                    _state.value = _state.value.copy(
-                        errorMessage = "Could not verify subscriptions with Google Play (${billingResult.responseCode})."
-                    )
+        scope.launch {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(verifyUrl)
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 15_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Accept", "application/json")
                 }
-                return@queryPurchasesAsync
-            }
+                val payload = JSONObject().apply {
+                    put("identifier", identifier)
+                    put("packageName", appContext.packageName)
+                }.toString()
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
 
-            val activeSub = purchases.firstOrNull { purchase ->
-                purchase.products.contains(PRODUCT_ID_PRO_MONTHLY) &&
-                    purchase.purchaseState == Purchase.PurchaseState.PURCHASED
-            }
-            val pendingSub = purchases.firstOrNull { purchase ->
-                purchase.products.contains(PRODUCT_ID_PRO_MONTHLY) &&
-                    purchase.purchaseState == Purchase.PurchaseState.PENDING
-            }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.let { BufferedReader(InputStreamReader(it)).readText() }.orEmpty()
 
-            if (activeSub != null) {
-                handlePurchasedSubscription(activeSub)
-                if (userTriggered) {
+                if (code !in 200..299) {
+                    if (!silent) {
+                        _state.value = _state.value.copy(
+                            isLoading = false,
+                            errorMessage = "Payment verification failed (HTTP $code). Please retry in a moment.",
+                        )
+                    }
+                    return@launch
+                }
+
+                val now = System.currentTimeMillis()
+                val json = JSONObject(body)
+                val active = json.optBoolean("active", false)
+                val expiresAtMs = json.optLong("expiresAtMs", 0L)
+                val serverTrialUsed = json.optBoolean("trialUsed", false)
+                val planName = json.optString("plan", "Prof. NEET Pro").ifBlank { "Prof. NEET Pro" }
+                val message = json.optString("message", "").trim()
+
+                val previouslyUsedTrial = prefs.getBoolean(KEY_TRIAL_USED, false) ||
+                    prefs.getLong(KEY_EXPIRES_AT_MS, 0L) > 0L
+
+                if (active && expiresAtMs > now) {
+                    val daysLeft = computeDaysRemaining(expiresAtMs, now)
+                    prefs.edit {
+                        putLong(KEY_EXPIRES_AT_MS, expiresAtMs)
+                        putString(KEY_PLAN_LABEL, planName)
+                        putString(KEY_IDENTIFIER, identifier)
+                        putBoolean(KEY_TRIAL_USED, true)
+                    }
                     _state.value = _state.value.copy(
-                        statusMessage = "Active Prof. NEET Pro subscription restored!",
+                        isLoading = false,
+                        isSubscribed = true,
+                        isPending = false,
+                        hasUsedTrial = true,
+                        phase = SubscriptionPhase.ACTIVE,
+                        daysRemaining = daysLeft,
+                        hasIntroOffer = false,
+                        expiresAtMs = expiresAtMs,
+                        activePlanLabel = planName,
+                        statusMessage = message.ifBlank { "$planName active • $daysLeft days left (until ${formatDate(expiresAtMs)})." },
                         errorMessage = null,
                     )
-                }
-            } else if (pendingSub != null) {
-                _state.value = _state.value.copy(
-                    isPending = true,
-                    statusMessage = "Your payment is pending confirmation in Google Play.",
-                )
-            } else {
-                saveVerifiedActive(false)
-                _state.value = _state.value.copy(
-                    isSubscribed = false,
-                    isPending = false,
-                    activePlanLabel = "Trial Required",
-                    statusMessage = if (userTriggered) {
-                        "No active subscription found on this Google account."
-                    } else {
-                        _state.value.statusMessage
-                    },
-                )
-            }
-        }
-    }
-
-    fun launchSubscriptionFlow(activity: Activity) {
-        val details = cachedProductDetails
-        val offerToken = selectedOfferToken
-
-        if (!billingClient.isReady || details == null || offerToken.isNullOrBlank()) {
-            _state.value = _state.value.copy(
-                errorMessage = "Google Play checkout is unavailable on this build. Install from Google Play Store after activating '$PRODUCT_ID_PRO_MONTHLY' in Play Console."
-            )
-            refreshCatalogAndPurchases()
-            return
-        }
-
-        val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
-            .setProductDetails(details)
-            .setOfferToken(offerToken)
-            .build()
-
-        val billingFlowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(productDetailsParams))
-            .build()
-
-        val result = billingClient.launchBillingFlow(activity, billingFlowParams)
-        if (result.responseCode != BillingClient.BillingResponseCode.OK &&
-            result.responseCode != BillingClient.BillingResponseCode.USER_CANCELED
-        ) {
-            _state.value = _state.value.copy(
-                errorMessage = "Could not open Google Play checkout (${result.responseCode}). Please retry."
-            )
-        }
-    }
-
-    override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
-        when (billingResult.responseCode) {
-            BillingClient.BillingResponseCode.OK -> {
-                purchases.orEmpty().forEach { purchase ->
-                    if (purchase.products.contains(PRODUCT_ID_PRO_MONTHLY)) {
-                        when (purchase.purchaseState) {
-                            Purchase.PurchaseState.PURCHASED -> handlePurchasedSubscription(purchase)
-                            Purchase.PurchaseState.PENDING -> {
-                                _state.value = _state.value.copy(
-                                    isPending = true,
-                                    statusMessage = "Payment pending. All features unlock automatically once Google Play confirms payment.",
-                                    errorMessage = null,
-                                )
-                            }
-                            else -> Unit
-                        }
-                    }
-                }
-            }
-
-            BillingClient.BillingResponseCode.USER_CANCELED -> {
-                _state.value = _state.value.copy(statusMessage = "Checkout canceled.")
-            }
-
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
-                queryActivePurchases(userTriggered = true)
-            }
-
-            else -> {
-                _state.value = _state.value.copy(
-                    errorMessage = "Payment error (${billingResult.responseCode}): ${billingResult.debugMessage.ifBlank { "Please try again." }}"
-                )
-            }
-        }
-    }
-
-    private fun handlePurchasedSubscription(purchase: Purchase) {
-        if (!purchase.isAcknowledged) {
-            val acknowledgeParams = AcknowledgePurchaseParams.newBuilder()
-                .setPurchaseToken(purchase.purchaseToken)
-                .build()
-            billingClient.acknowledgePurchase(acknowledgeParams) { ackResult ->
-                if (ackResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    grantProEntitlement("Prof. NEET Pro activated! All features unlocked.")
                 } else {
-                    Log.w(TAG, "acknowledgePurchase failed: ${ackResult.responseCode} ${ackResult.debugMessage}")
+                    val trialUsed = previouslyUsedTrial || serverTrialUsed
+                    val nextPhase = computePhase(active = false, trialUsed = trialUsed)
+                    prefs.edit {
+                        putLong(KEY_EXPIRES_AT_MS, 0L)
+                        putBoolean(KEY_TRIAL_USED, trialUsed)
+                    }
                     _state.value = _state.value.copy(
-                        errorMessage = "Payment received, finalizing activation. Tap Restore in a moment."
+                        isLoading = false,
+                        isSubscribed = false,
+                        hasUsedTrial = trialUsed,
+                        phase = nextPhase,
+                        daysRemaining = 0,
+                        hasIntroOffer = nextPhase == SubscriptionPhase.TRIAL_OFFER,
+                        expiresAtMs = 0L,
+                        activePlanLabel = if (trialUsed) "Monthly Recharge Due" else "Trial Required",
+                        statusMessage = if (trialUsed) {
+                            "Your 10-day trial has ended. Recharge ₹100/month to continue."
+                        } else {
+                            null
+                        },
+                        errorMessage = if (silent) null else message.ifBlank {
+                            if (trialUsed) {
+                                "No active monthly recharge found yet for '$identifier'. Complete ₹100/month payment to continue."
+                            } else {
+                                "No active subscription found for '$identifier'. Please complete payment or check your ID."
+                            }
+                        },
                     )
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Subscription verification failed", e)
+                if (!silent) {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        errorMessage = "Could not reach payment verification server. Check your internet connection.",
+                    )
+                }
+            } finally {
+                conn?.disconnect()
             }
-        } else {
-            grantProEntitlement(null)
         }
-    }
-
-    private fun grantProEntitlement(message: String?) {
-        saveVerifiedActive(true)
-        _state.value = _state.value.copy(
-            isSubscribed = true,
-            isPending = false,
-            activePlanLabel = "Prof. NEET Pro",
-            statusMessage = message,
-            errorMessage = null,
-        )
-    }
-
-    private fun saveVerifiedActive(active: Boolean) {
-        prefs.edit { putBoolean(KEY_LAST_VERIFIED_ACTIVE, active) }
     }
 
     /**
      * Strict paid-only access check (NO free plan):
-     * - Active Play Store subscribers (₹10 / 10-day trial or ₹100/month plan) pass.
-     * - Debug builds stay unlocked strictly for developer testing inside AI Studio / local dev APK.
-     * - Release builds strictly require an active Play Store subscription.
+     * - Active verified direct subscription passes.
+     * - Debug builds stay unlocked strictly for developer testing inside AI Studio / dev preview.
      */
     fun hasProAccess(): Boolean = _state.value.isSubscribed || BuildConfig.DEBUG
 
@@ -371,30 +406,24 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
     }
 
     fun endConnection() {
-        runCatching { billingClient.endConnection() }
+        scope.cancel()
     }
 
-    private fun humanPeriod(isoPeriod: String): String {
-        val match = Regex("P(\\d+)([DWMY])").matchEntire(isoPeriod) ?: return isoPeriod
-        val count = match.groupValues[1].toIntOrNull() ?: 1
-        val unit = match.groupValues[2]
-        return when (unit) {
-            "D" -> if (count == 1) "day" else "$count days"
-            "W" -> if (count == 1) "week" else "$count weeks"
-            "M" -> if (count == 1) "month" else "$count months"
-            "Y" -> if (count == 1) "year" else "$count years"
-            else -> isoPeriod
-        }
+    private fun formatDate(epochMs: Long): String {
+        if (epochMs <= 0L) return ""
+        return SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(epochMs))
     }
 
     companion object {
         private const val TAG = "ProfNeetBilling"
         private const val PREFS_NAME = "prof_neet_billing_prefs"
-        private const val KEY_LAST_VERIFIED_ACTIVE = "last_verified_pro_active"
+        private const val KEY_EXPIRES_AT_MS = "verified_expires_at_ms"
+        private const val KEY_PLAN_LABEL = "verified_plan_label"
+        private const val KEY_IDENTIFIER = "verified_customer_identifier"
+        private const val KEY_TRIAL_USED = "trial_already_used"
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
 
-        const val PRODUCT_ID_PRO_MONTHLY = "prof_neet_pro_monthly"
-        const val BASE_PLAN_MONTHLY = "monthly-100"
-        const val OFFER_ID_INTRO_10D = "intro-10-for-10days"
-        const val MANAGE_SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions"
+        const val WEBSITE_URL = "https://akashsisodiya982-ops.github.io/Neet-worl-/"
+        const val SUPPORT_EMAIL = "akashsisodiya982@gmail.com"
     }
 }

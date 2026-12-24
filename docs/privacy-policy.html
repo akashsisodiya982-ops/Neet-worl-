@@ -88,7 +88,8 @@
 <body>
   <div class="wrap">
     <header>
-      <div class="badge">Google Play Privacy Policy</div>
+      <div style="margin-bottom:10px;"><a href="./index.html">&larr; Back to Prof. NEET Download</a></div>
+      <div class="badge">Official Website APK &bull; Privacy Policy</div>
       <h1>Privacy Policy for Prof. NEET</h1>
       <p class="meta">Package: <code>com.aistudio.profneet.kvrtxm</code> &bull; Effective Date: December 22, 2026</p>
     </header>
@@ -100,7 +101,7 @@
 
     <section>
       <h2>2. Data Stored Locally on Your Device</h2>
-      <p>The App does <strong>not</strong> require account creation or login. The following data is stored locally on your device using Android SharedPreferences:</p>
+      <p>Your study records are stored locally on your device using Android SharedPreferences (mobile OTP sign-in is used solely to link your trial and subscription):</p>
       <ul>
         <li>Study chat sessions, saved notes, revision bookmarks, and spaced repetition progress.</li>
         <li>Practice drill attempts, mock test summaries, target exam year, and daily mission streaks.</li>
@@ -112,9 +113,10 @@
     <section>
       <h2>3. Data Processed via Third-Party Services</h2>
       <ul>
-        <li><strong>Google Play Billing (Subscriptions):</strong> Access to Prof. NEET uses a paid subscription (₹10 for a 10-day all-access trial, then ₹100/month auto-renewing) processed securely by Google Play. We never receive, view, or store your UPI PIN, card number, or bank details.</li>
+        <li><strong>Firebase Authentication (Mobile OTP Login):</strong> Public builds verify your mobile number via SMS OTP through Firebase Authentication to link your 10-day trial and ₹100/month subscription across reinstalls. The App does not request SMS read permissions.</li>
+        <li><strong>Direct Payment Gateway (Subscriptions):</strong> Access to Prof. NEET uses a paid subscription (₹10 for a 10-day all-access trial, then ₹100/month) processed securely via an external HTTPS payment gateway (UPI AutoPay, Card, or Net Banking). We never receive, view, or store your UPI PIN, card number, or bank account credentials. When you tap <em>Verify Payment</em>, the Email, Phone number, or Payment ID you enter is transmitted over encrypted HTTPS solely to confirm your active subscription status.</li>
         <li><strong>Firebase AI Logic (Google Gemini API):</strong> When you submit a doubt, question, study page text, or an image selected via the Android Photo Picker, that content is transmitted over encrypted HTTPS solely to generate your educational explanation, quiz, or answer.</li>
-        <li><strong>Firebase App Check &amp; Google Play Integrity:</strong> Used to verify that requests originate from an authentic install of Prof. NEET on a genuine Android device and to prevent service abuse.</li>
+        <li><strong>Firebase App Check (reCAPTCHA Enterprise):</strong> Used to verify that requests originate from an authentic install of Prof. NEET and to prevent service abuse.</li>
         <li><strong>On-Device OCR (Google ML Kit):</strong> Text recognition on selected study PDF pages or question photos runs locally on your device.</li>
       </ul>
       <p>We do <strong>not</strong> sell your personal data, display third-party ads, or collect advertising IDs, contacts, SMS, call logs, or background location.</p>
@@ -123,7 +125,7 @@
     <section>
       <h2>4. Permissions Used</h2>
       <ul>
-        <li><code>INTERNET</code>: Required to communicate securely with Firebase AI Logic and Play Integrity verification.</li>
+        <li><code>INTERNET</code>: Required to communicate securely with Firebase AI Logic, reCAPTCHA verification, and subscription status verification.</li>
         <li><strong>Zero-permission pickers:</strong> Photos are chosen using the Android System Photo Picker, PDFs are opened via the Storage Access Framework (SAF), and optional voice questions use the system Speech Recognizer. The App does not request broad gallery, microphone, or storage permissions.</li>
       </ul>
     </section>
@@ -139,7 +141,7 @@
 
     <section>
       <h2>6. Children's Privacy</h2>
-      <p>Prof. NEET is designed for NEET-UG exam aspirants and secondary/higher-secondary students preparing for medical entrance exams. We do not knowingly collect personally identifiable information such as names, emails, or phone numbers inside the App.</p>
+      <p>Prof. NEET is designed for NEET-UG exam aspirants and secondary/higher-secondary students preparing for medical entrance exams. Study features do not require account sign-up; only minimal contact/payment reference information submitted during subscription checkout or verification is used to manage access.</p>
     </section>
 
     <section>

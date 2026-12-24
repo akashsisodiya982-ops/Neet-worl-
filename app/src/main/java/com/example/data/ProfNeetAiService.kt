@@ -287,6 +287,8 @@ class ProfNeetAiService {
         chapter: String,
         questionType: DrillQuestionType,
         language: TeachingLanguage,
+        avoidConcepts: List<String> = emptyList(),
+        variationIndex: Int = 0,
     ): GeneratedDrillQuestion {
         val subjectLabel = if (subject == NeetSubject.GENERAL) {
             "any core NEET subject (Physics, Chemistry, or Biology)"
@@ -308,9 +310,26 @@ class ProfNeetAiService {
             DrillQuestionType.ASSERTION_REASON -> "NEET Assertion (A) and Reason (R) causality trap question with standard A-R options"
             DrillQuestionType.STATEMENT -> "NEET Statement I and Statement II twist question with standard Statement options"
         }
+        val angleHint = when (variationIndex % 6) {
+            0 -> "Focus on a core NCERT definition, exact terminology, or high-yield textbook fact."
+            1 -> "Focus on a conceptual application twist or an important exception students miss."
+            2 -> "Focus on cause-and-effect reasoning or linking two sub-topics inside this chapter."
+            3 -> "Focus on numerical calculation, order/ranking comparison, graph/trend, or reaction/pathway step (if Bio, pick mechanism/sequence/enzyme/hormone)."
+            4 -> "Focus on a classic negative/wording trap ('incorrect', 'except', 'NOT true', subtle unit/sign/scope mismatch)."
+            else -> "Focus on a tricky comparative or experimental/clinical scenario straight from NEET-UG trends."
+        }
+        val avoidClause = if (avoidConcepts.isNotEmpty()) {
+            val listed = avoidConcepts.takeLast(12).mapIndexed { idx, stem ->
+                "${idx + 1}. ${stem.replace('\n', ' ').take(110)}"
+            }.joinToString("\n")
+            "\nCRITICAL — Do NOT repeat or closely paraphrase ANY of these previously asked questions/concepts from this chapter. Pick a COMPLETELY DIFFERENT sub-topic, concept, and angle:\n$listed"
+        } else {
+            ""
+        }
 
         val prompt = """
 Generate 1 original, exam-hall accurate $typeHint strictly within the latest NMC NEET-UG syllabus for $subjectLabel, specifically from $chapterClause.
+Question style angle (#${variationIndex + 1}): $angleHint$avoidClause
 $langClause
 Double-check all calculations, units, signs, and NCERT facts before returning JSON.
 """.trimIndent()

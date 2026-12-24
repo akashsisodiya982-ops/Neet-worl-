@@ -73,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.auth.PhoneAuthManager
 import com.example.billing.BillingManager
 import com.example.data.LocalStudyStore
 import com.example.data.NeetSubject
@@ -80,10 +81,12 @@ import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
 import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
+import com.example.ui.components.PhoneOtpLoginGate
 import com.example.ui.components.PrivacyAndAboutSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.ui.components.SubscriptionPaywallGate
 import com.example.ui.components.SubscriptionPaywallSheet
+import kotlinx.coroutines.delay
 import com.example.ui.screens.DrillScreen
 import com.example.ui.screens.MentorChatScreen
 import com.example.ui.screens.NcertBooksScreen
@@ -149,6 +152,8 @@ fun ProfNeetApp() {
     val sharedStore = remember(context) { LocalStudyStore(context.applicationContext) }
     val billingManager = remember(context) { BillingManager(context.applicationContext) }
     val subscriptionState by billingManager.state.collectAsStateWithLifecycle()
+    val phoneAuthManager = remember { PhoneAuthManager() }
+    val phoneAuthState by phoneAuthManager.state.collectAsStateWithLifecycle()
 
     val vm: ProfNeetViewModel = viewModel(
         factory = viewModelFactory {
@@ -212,7 +217,9 @@ fun ProfNeetApp() {
     var showPaywallSheet by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
-    DisposableEffect(billingManager, vm, masteryVm) {
+    var showOtpPreview by remember { mutableStateOf(false) }
+
+    DisposableEffect(billingManager, phoneAuthManager, vm, masteryVm) {
         billingManager.startConnection()
         val gate: () -> Boolean = {
             val allowed = billingManager.hasProAccess()
@@ -225,10 +232,28 @@ fun ProfNeetApp() {
             vm.onRequireProAccess = null
             masteryVm.onRequireProAccess = null
             billingManager.endConnection()
+            phoneAuthManager.dispose()
         }
     }
 
+    // Automatically prefill & verify payment as soon as mobile OTP verification succeeds
+    LaunchedEffect(phoneAuthState.isAuthenticated, phoneAuthState.verifiedLocalPhone10) {
+        if (phoneAuthState.isAuthenticated && phoneAuthState.verifiedLocalPhone10.isNotBlank()) {
+            billingManager.onPhoneVerified(phoneAuthState.verifiedLocalPhone10)
+        }
+    }
+
+    // Live 60-second expiry check so the ₹100/month renewal screen appears automatically once 10 days finish
+    LaunchedEffect(billingManager) {
+        while (true) {
+            delay(60_000L)
+            billingManager.checkExpiryNow()
+        }
+    }
+
+    val needsOtpLogin = !com.example.BuildConfig.DEBUG && !phoneAuthState.isAuthenticated
     val isLockedBehindPaywall = !com.example.BuildConfig.DEBUG && !subscriptionState.isSubscribed
+    val isGated = needsOtpLogin || isLockedBehindPaywall || showOtpPreview
 
     LaunchedEffect(snackbarMsg) {
         if (!snackbarMsg.isNullOrBlank()) {
@@ -238,7 +263,7 @@ fun ProfNeetApp() {
     }
 
     // Back handler closes reader first, or returns secondary tabs to Study home
-    BackHandler(enabled = !isLockedBehindPaywall && (isInReader || selectedTab != MainTab.STUDY)) {
+    BackHandler(enabled = !isGated && (isInReader || selectedTab != MainTab.STUDY)) {
         if (isInReader) {
             vm.closeChapterReader()
         } else {
@@ -246,12 +271,36 @@ fun ProfNeetApp() {
         }
     }
 
+    if (needsOtpLogin || showOtpPreview) {
+        PhoneOtpLoginGate(
+            state = phoneAuthState,
+            onPhoneInputChange = phoneAuthManager::updatePhoneInput,
+            onSendOtp = { phoneAuthManager.sendOtp(context, isResend = false) },
+            onResendOtp = { phoneAuthManager.sendOtp(context, isResend = true) },
+            onVerifyOtp = phoneAuthManager::verifyOtp,
+            onChangePhone = phoneAuthManager::backToPhoneStep,
+            onOpenPrivacy = { showPrivacySheet = true },
+            onDismissPreview = if (showOtpPreview && !needsOtpLogin) {
+                { showOtpPreview = false }
+            } else null,
+        )
+        if (showPrivacySheet) {
+            PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
+        }
+        return
+    }
+
     if (isLockedBehindPaywall) {
         SubscriptionPaywallGate(
             state = subscriptionState,
-            onStartSubscription = { activity -> billingManager.launchSubscriptionFlow(activity) },
-            onRestorePurchases = { billingManager.restorePurchases() },
+            onOpenCheckout = { ctx -> billingManager.openCheckout(ctx) },
+            onVerifyPayment = { id -> billingManager.verifySubscription(id) },
             onOpenPrivacy = { showPrivacySheet = true },
+            verifiedPhoneLabel = phoneAuthState.maskedPhoneLabel.ifBlank { null },
+            onChangePhoneSignOut = {
+                phoneAuthManager.signOut()
+                billingManager.clearOnSignOut()
+            },
         )
         if (showPrivacySheet) {
             PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
@@ -442,7 +491,10 @@ fun ProfNeetApp() {
                             doubtState = doubtState,
                             openDoubtModeTrigger = openDoubtTrigger,
                             onConsumeDoubtModeTrigger = vm::consumeDoubtModeTrigger,
-                            onGenerateDrill = vm::generateDrill,
+                            onGenerateDrill = { subj, ch, type, mixed ->
+                                vm.generateDrill(subj, ch, type, mixedTypes = mixed, isNextInSession = false)
+                            },
+                            onNextDrill = vm::nextDrillQuestion,
                             onSubmitDrillAnswer = vm::submitDrillAnswer,
                             onBookmarkDrill = vm::bookmarkCurrentDrill,
                             onSolveDoubt = vm::solveDoubt,
@@ -667,12 +719,33 @@ fun ProfNeetApp() {
                     Icon(Icons.Rounded.WorkspacePremium, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        if (subscriptionState.isSubscribed) {
-                            "Prof. NEET Pro (Active)"
-                        } else {
-                            "Upgrade to Pro (${subscriptionState.introPriceText})"
+                        when {
+                            subscriptionState.isSubscribed && subscriptionState.daysRemaining > 0 ->
+                                "${subscriptionState.activePlanLabel} (${subscriptionState.daysRemaining} days left)"
+                            subscriptionState.isSubscribed ->
+                                "Prof. NEET Pro (Active)"
+                            subscriptionState.phase == com.example.billing.SubscriptionPhase.RENEWAL_DUE ->
+                                "Recharge Monthly (₹100 / month)"
+                            else ->
+                                "Upgrade to Pro (${subscriptionState.introPriceText})"
                         }
                     )
+                }
+
+                if (phoneAuthState.isAuthenticated) {
+                    OutlinedButton(
+                        onClick = {
+                            showSettingsSheet = false
+                            phoneAuthManager.signOut()
+                            billingManager.clearOnSignOut()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_signout_phone_button"),
+                    ) {
+                        Text("Sign Out (${phoneAuthState.maskedPhoneLabel})")
+                    }
                 }
 
                 OutlinedButton(
@@ -691,6 +764,18 @@ fun ProfNeetApp() {
                 }
 
                 if (com.example.BuildConfig.DEBUG) {
+                    OutlinedButton(
+                        onClick = {
+                            showSettingsSheet = false
+                            showOtpPreview = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("preview_otp_login_button"),
+                    ) {
+                        Text("Preview Phone OTP Login")
+                    }
                     OutlinedButton(
                         onClick = {
                             showSettingsSheet = false
@@ -764,8 +849,8 @@ fun ProfNeetApp() {
     if (showPaywallSheet) {
         SubscriptionPaywallSheet(
             state = subscriptionState,
-            onStartSubscription = { activity -> billingManager.launchSubscriptionFlow(activity) },
-            onRestorePurchases = { billingManager.restorePurchases() },
+            onOpenCheckout = { ctx -> billingManager.openCheckout(ctx) },
+            onVerifyPayment = { id -> billingManager.verifySubscription(id) },
             onDismiss = {
                 billingManager.clearTransientMessage()
                 showPaywallSheet = false

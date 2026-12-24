@@ -1,4 +1,4 @@
-name: Build Prof. NEET APK
+name: Build Prof. NEET Website APK
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-debug-apk:
-    name: Build Debug APK
+    name: Build Debug APK (Testing)
     runs-on: ubuntu-latest
 
     steps:
@@ -27,7 +27,6 @@ jobs:
         shell: bash
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_DIR"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
 
@@ -39,29 +38,26 @@ jobs:
           fi
 
           if [ -n "$SDKMANAGER" ]; then
-            echo "Using sdkmanager: $SDKMANAGER"
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
             "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" \
               || "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" \
               || echo "Note: sdkmanager could not pre-install API 37; Gradle will attempt auto-download."
-          else
-            echo "Note: sdkmanager not found in $SDK_DIR; relying on pre-installed SDK."
           fi
 
-          # Handle android-37.0 vs android-37 directory naming if needed
           if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
             ln -s "$SDK_DIR/platforms/android-37.0" "$SDK_DIR/platforms/android-37" || true
           fi
-          ls -la "$SDK_DIR/platforms" 2>/dev/null || true
 
       - name: Prepare keystore and .env
         shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64."
           else
-            echo "::warning::debug.keystore.base64 not found in repo; generating fallback keystore (SHA-1 may differ from Firebase Console)."
+            echo "::warning::debug.keystore.base64 not found in repo; generating fallback keystore."
           fi
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -82,22 +78,6 @@ jobs:
           if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
-          if [ -f app/google-services.json ]; then
-            if grep -q "com.aistudio.profneet.kvrtxm" app/google-services.json; then
-              echo "google-services.json verified for com.aistudio.profneet.kvrtxm."
-            else
-              echo "::warning::app/google-services.json does not contain package com.aistudio.profneet.kvrtxm."
-            fi
-          else
-            echo "::warning::app/google-services.json not present in repo or GOOGLE_SERVICES_JSON secret."
-          fi
-          if [ -f app/src/main/res/values/firebase_applet_config.xml ] && grep -q 'name="recaptcha_site_key"' app/src/main/res/values/firebase_applet_config.xml; then
-            echo "firebase_applet_config.xml contains recaptcha_site_key."
-          else
-            echo "::warning::recaptcha_site_key missing from app/src/main/res/values/firebase_applet_config.xml."
-          fi
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -111,6 +91,9 @@ jobs:
 
       - name: Build Debug APK
         shell: bash
+        env:
+          SUBSCRIPTION_CHECKOUT_URL: ${{ secrets.SUBSCRIPTION_CHECKOUT_URL }}
+          PAYMENT_VERIFY_URL: ${{ secrets.PAYMENT_VERIFY_URL }}
         run: |
           GRADLE_ARGS=(:app:assembleDebug --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
           set +e
@@ -120,7 +103,6 @@ jobs:
             ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee /tmp/gradle-build.log
             RC=${PIPESTATUS[0]}
           else
-            echo "gradle-wrapper.jar missing; downloading Gradle 9.3.1..."
             curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
             unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
             /tmp/gradle-dist/gradle-9.3.1/bin/gradle "${GRADLE_ARGS[@]}" 2>&1 | tee /tmp/gradle-build.log
@@ -132,7 +114,7 @@ jobs:
             exit "$RC"
           fi
 
-      - name: Upload APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Prof-NEET-debug-apk
@@ -140,15 +122,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  build-release-aab:
-    name: Build Play Store Release AAB
+  build-website-release-apk:
+    name: Build Signed Website Release APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check Play Store release signing secrets
+      - name: Check Website Release signing secrets
         id: check_secrets
         shell: bash
         env:
@@ -158,10 +140,10 @@ jobs:
         run: |
           if [ -n "$UPLOAD_KEYSTORE_BASE64" ] && [ -n "$UPLOAD_STORE_PASSWORD" ] && [ -n "$UPLOAD_KEY_PASSWORD" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "Release signing secrets found — building signed Play Store .aab."
+            echo "Release signing secrets found — building signed Website Release APK."
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping Release AAB: set UPLOAD_KEYSTORE_BASE64, UPLOAD_STORE_PASSWORD, and UPLOAD_KEY_PASSWORD in GitHub Secrets when ready for Play Store."
+            echo "Skipping signed Release APK: add UPLOAD_KEYSTORE_BASE64, UPLOAD_STORE_PASSWORD, and UPLOAD_KEY_PASSWORD in GitHub Secrets when ready for public website release."
           fi
 
       - name: Set up JDK 21
@@ -197,7 +179,7 @@ jobs:
             ln -s "$SDK_DIR/platforms/android-37.0" "$SDK_DIR/platforms/android-37" || true
           fi
 
-      - name: Prepare upload keystore & Firebase config
+      - name: Prepare release keystore & Firebase config
         if: steps.check_secrets.outputs.ready == 'true'
         shell: bash
         env:
@@ -207,7 +189,7 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
-          echo "Upload Key certificate fingerprint:"
+          echo "Public Website APK certificate fingerprint (add this SHA-256 in Firebase Console!):"
           keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$UPLOAD_STORE_PASSWORD" -keypass "$UPLOAD_KEY_PASSWORD" | grep -E "SHA1:|SHA256:" || true
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
@@ -227,15 +209,17 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Build Signed Play Store AAB
+      - name: Build Signed Website Release APK
         if: steps.check_secrets.outputs.ready == 'true'
         shell: bash
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          SUBSCRIPTION_CHECKOUT_URL: ${{ secrets.SUBSCRIPTION_CHECKOUT_URL }}
+          PAYMENT_VERIFY_URL: ${{ secrets.PAYMENT_VERIFY_URL }}
         run: |
-          GRADLE_ARGS=(:app:bundleRelease --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
+          GRADLE_ARGS=(:app:assembleRelease --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
           set +e
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             sed -i 's/\r$//' gradlew
@@ -254,12 +238,11 @@ jobs:
             exit "$RC"
           fi
 
-      - name: Upload Play Store AAB
+      - name: Upload Signed Website Release APK
         if: steps.check_secrets.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Prof-NEET-playstore-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+          name: Prof-NEET-website-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
-

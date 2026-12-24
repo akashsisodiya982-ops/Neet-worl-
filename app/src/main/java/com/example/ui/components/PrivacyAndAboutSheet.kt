@@ -102,7 +102,8 @@ fun PrivacyAndAboutSheet(
                     Text(
                         text = "• No account or login is required. Your chats, notes, drills, bookmarks, daily missions, and PDF page references are stored locally on your device.\n" +
                             "• When you ask an AI question, analyze a study page, or upload a question photo, that prompt or selected image is sent securely over HTTPS to Firebase AI Logic (Google Gemini) solely to generate your study response.\n" +
-                            "• Google Play Integrity (Firebase App Check) verifies genuine app installs to protect the AI service from abuse.\n" +
+                            "• Firebase App Check (reCAPTCHA Enterprise) verifies genuine app installs to protect the AI service from abuse.\n" +
+                            "• Subscription payments are processed via an external secure HTTPS payment gateway (UPI AutoPay, Card, Net Banking). No card or UPI PIN is stored in the app.\n" +
                             "• No ads, no background location, no contacts, and no broad gallery permissions are used.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

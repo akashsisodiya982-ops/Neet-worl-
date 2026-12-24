@@ -98,7 +98,8 @@ fun DrillScreen(
     doubtState: DoubtUiState,
     openDoubtModeTrigger: Boolean,
     onConsumeDoubtModeTrigger: () -> Unit,
-    onGenerateDrill: (NeetSubject, String, DrillQuestionType) -> Unit,
+    onGenerateDrill: (NeetSubject, String, DrillQuestionType, Boolean) -> Unit,
+    onNextDrill: () -> Unit,
     onSubmitDrillAnswer: (String) -> Unit,
     onBookmarkDrill: () -> Unit,
     onSolveDoubt: (String, Bitmap?) -> Unit,
@@ -171,6 +172,7 @@ fun DrillScreen(
                     DrillSection(
                         drillState = drillState,
                         onGenerateDrill = onGenerateDrill,
+                        onNextDrill = onNextDrill,
                         onSubmitDrillAnswer = onSubmitDrillAnswer,
                         onBookmarkDrill = onBookmarkDrill,
                     )
@@ -262,95 +264,190 @@ fun DrillScreen(
 @Composable
 private fun DrillSection(
     drillState: DrillUiState,
-    onGenerateDrill: (NeetSubject, String, DrillQuestionType) -> Unit,
+    onGenerateDrill: (NeetSubject, String, DrillQuestionType, Boolean) -> Unit,
+    onNextDrill: () -> Unit,
     onSubmitDrillAnswer: (String) -> Unit,
     onBookmarkDrill: () -> Unit,
 ) {
     var selectedSubject by remember { mutableStateOf(NeetSubject.BIOLOGY) }
     var selectedClassLevel by remember { mutableStateOf<Int?>(null) }
-    var selectedType by remember { mutableStateOf(DrillQuestionType.ASSERTION_REASON) }
+    var selectedType by remember { mutableStateOf(DrillQuestionType.MCQ) }
+    var mixAllTypes by remember { mutableStateOf(true) }
     var selectedChapterId by remember { mutableStateOf("") }
+    var pickerExpanded by remember { mutableStateOf(true) }
 
     val selectedChapterObj = remember(selectedChapterId) {
         FullNtaSyllabus.allChapters.firstOrNull { it.id == selectedChapterId }
     }
 
+    val activeChapterLabel = remember(selectedChapterObj, selectedClassLevel) {
+        selectedChapterObj?.let { "${it.title} (Class ${it.classLevel})" }
+            ?: if (selectedClassLevel != null) "Class $selectedClassLevel high-yield" else ""
+    }
+
+    LaunchedEffect(drillState) {
+        if (drillState is DrillUiState.Ready || drillState is DrillUiState.Loading) {
+            pickerExpanded = false
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Generator controls card with FULL Class 11 & 12 Syllabus Selector
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Compact active topic bar when a drill session is running (user can manually change chapter anytime)
+        if (!pickerExpanded) {
+            val ready = drillState as? DrillUiState.Ready
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("FORMAT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DrillQuestionType.entries) { qType ->
-                        FilterChip(
-                            selected = selectedType == qType,
-                            onClick = { selectedType = qType },
-                            label = { Text(qType.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
-                            ),
-                        )
-                    }
-                }
-
-                SyllabusPickerSection(
-                    selectedSubject = selectedSubject,
-                    onSelectSubject = {
-                        selectedSubject = it
-                        if (selectedChapterObj != null && selectedChapterObj.subject != it) {
-                            selectedChapterId = ""
-                        }
-                    },
-                    selectedClassLevel = selectedClassLevel,
-                    onSelectClassLevel = { selectedClassLevel = it },
-                    selectedChapterIds = if (selectedChapterId.isBlank()) emptySet() else setOf(selectedChapterId),
-                    onToggleChapter = { ch ->
-                        selectedChapterId = if (selectedChapterId == ch.id) "" else ch.id
-                    },
-                    onClearChapters = { selectedChapterId = "" },
-                    multiSelect = false,
-                    allowAllSubjects = false,
-                )
-
-                Button(
-                    onClick = {
-                        val chText = selectedChapterObj?.let { "${it.title} (Class ${it.classLevel})" }
-                            ?: if (selectedClassLevel != null) "Class $selectedClassLevel high-yield" else ""
-                        onGenerateDrill(selectedSubject, chText, selectedType)
-                    },
-                    enabled = drillState !is DrillUiState.Loading,
-                    shape = RoundedCornerShape(14.dp),
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("generate_drill_button"),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (drillState is DrillUiState.Loading) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Crafting NEET trap question...", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (selectedChapterObj != null) "Generate: ${selectedChapterObj.title}"
-                            else "Generate Question",
+                            text = if (ready != null) {
+                                "Q${ready.questionNumber} • ${selectedSubject.shortLabel}${if (mixAllTypes) " • Mixed Types" else " • ${selectedType.label}"}"
+                            } else {
+                                "${selectedSubject.shortLabel}${if (mixAllTypes) " • Mixed Types" else " • ${selectedType.label}"}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = selectedChapterObj?.title
+                                ?: ready?.sessionChapter?.ifBlank { null }
+                                ?: "High-Yield NEET Syllabus",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    OutlinedButton(
+                        onClick = { pickerExpanded = true },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("change_drill_chapter_button"),
+                    ) {
+                        Text("Change Chapter", maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        // Generator controls card with FULL Class 11 & 12 Syllabus Selector (shown initially or on manual Change Chapter)
+        AnimatedVisibility(visible = pickerExpanded || drillState is DrillUiState.Idle) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "QUESTION FORMAT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = mixAllTypes,
+                                onClick = { mixAllTypes = true },
+                                label = { Text("Mix All (Smart)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier.testTag("drill_type_mixed"),
+                            )
+                        }
+                        items(DrillQuestionType.entries) { qType ->
+                            FilterChip(
+                                selected = !mixAllTypes && selectedType == qType,
+                                onClick = {
+                                    mixAllTypes = false
+                                    selectedType = qType
+                                },
+                                label = { Text(qType.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                                ),
+                            )
+                        }
+                    }
+
+                    SyllabusPickerSection(
+                        selectedSubject = selectedSubject,
+                        onSelectSubject = {
+                            selectedSubject = it
+                            if (selectedChapterObj != null && selectedChapterObj.subject != it) {
+                                selectedChapterId = ""
+                            }
+                        },
+                        selectedClassLevel = selectedClassLevel,
+                        onSelectClassLevel = { selectedClassLevel = it },
+                        selectedChapterIds = if (selectedChapterId.isBlank()) emptySet() else setOf(selectedChapterId),
+                        onToggleChapter = { ch ->
+                            selectedChapterId = if (selectedChapterId == ch.id) "" else ch.id
+                        },
+                        onClearChapters = { selectedChapterId = "" },
+                        multiSelect = false,
+                        allowAllSubjects = false,
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (drillState is DrillUiState.Ready) {
+                            OutlinedButton(
+                                onClick = { pickerExpanded = false },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.heightIn(min = 50.dp),
+                            ) {
+                                Text("Keep Current")
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                onGenerateDrill(selectedSubject, activeChapterLabel, selectedType, mixAllTypes)
+                            },
+                            enabled = drillState !is DrillUiState.Loading,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
+                                .testTag("generate_drill_button"),
+                        ) {
+                            if (drillState is DrillUiState.Loading) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text("Crafting...", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            } else {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (selectedChapterObj != null) "Generate: ${selectedChapterObj.title}"
+                                    else "Generate Question",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -364,16 +461,52 @@ private fun DrillSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Pick a subject and question format above, then generate a fresh NTA-level question with instant trap analysis and 10-second elimination trick.",
+                        text = "Pick a subject & chapter once, then keep tapping Next MCQ for unlimited different concepts & NEET question types from the same topic.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(18.dp),
                     )
                 }
             }
-            DrillUiState.Loading -> Unit
+            DrillUiState.Loading -> {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Crafting a fresh NEET-level question...",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Picking a new concept & angle from ${selectedChapterObj?.title ?: selectedSubject.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             is DrillUiState.Error -> {
                 AiErrorBanner(message = drillState.message)
+                Button(
+                    onClick = onNextDrill,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("retry_next_drill_button"),
+                ) {
+                    Text("Try Next MCQ (Same Chapter)")
+                }
             }
             is DrillUiState.Ready -> {
                 val q = drillState.question
@@ -516,18 +649,32 @@ private fun DrillSection(
                                         Text(if (drillState.savedBookmark) "Saved" else "Save Trap")
                                     }
                                     Button(
-                                        onClick = {
-                                            val chText = selectedChapterObj?.let { "${it.title} (Class ${it.classLevel})" }
-                                                ?: if (selectedClassLevel != null) "Class $selectedClassLevel high-yield" else ""
-                                            onGenerateDrill(selectedSubject, chText, selectedType)
-                                        },
+                                        onClick = onNextDrill,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp),
+                                            .heightIn(min = 48.dp)
+                                            .testTag("next_drill_mcq_button"),
                                     ) {
-                                        Text("Next Q")
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Next MCQ", maxLines = 1)
                                     }
                                 }
+                            }
+                        }
+
+                        if (!drillState.revealed) {
+                            OutlinedButton(
+                                onClick = onNextDrill,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("skip_next_drill_mcq_button"),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Next Different MCQ (Same Topic)")
                             }
                         }
                     }

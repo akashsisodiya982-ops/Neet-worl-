@@ -20,6 +20,11 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val checkoutUrl = (System.getenv("SUBSCRIPTION_CHECKOUT_URL") ?: "").replace("\"", "\\\"")
+    val verifyUrl = (System.getenv("PAYMENT_VERIFY_URL") ?: "").replace("\"", "\\\"")
+    buildConfigField("String", "SUBSCRIPTION_CHECKOUT_URL", "\"$checkoutUrl\"")
+    buildConfigField("String", "PAYMENT_VERIFY_URL", "\"$verifyUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +81,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("SUBSCRIPTION_CHECKOUT_URL")
+  ignoreList.add("PAYMENT_VERIFY_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -115,12 +122,12 @@ dependencies {
   implementation(libs.googleid)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)
-  implementation(libs.firebase.appcheck.playintegrity)
+  // implementation(libs.firebase.appcheck.playintegrity) // Play Store only; website APK uses reCAPTCHA Enterprise
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.mlkit.text.recognition.devanagari)
-  implementation(libs.play.billing.ktx)
+  // implementation(libs.play.billing.ktx) // Play Store only; website APK uses direct checkout URL + server verify
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

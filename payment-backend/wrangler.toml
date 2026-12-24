@@ -1,0 +1,15 @@
+name = "prof-neet-payment-verify"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Create KV namespace via Cloudflare Dashboard (or `npx wrangler kv namespace create SUBSCRIPTIONS`)
+# and replace the id below before deploying with Wrangler CLI.
+[[kv_namespaces]]
+binding = "SUBSCRIPTIONS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Do NOT put secret values here. Set them in Cloudflare Dashboard -> Settings -> Variables & Secrets
+# (or via `npx wrangler secret put <NAME>`):
+# - RAZORPAY_WEBHOOK_SECRET
+# - RAZORPAY_KEY_ID      (optional, enables instant pay_/sub_ lookup before webhook arrives)
+# - RAZORPAY_KEY_SECRET  (optional, paired with RAZORPAY_KEY_ID)

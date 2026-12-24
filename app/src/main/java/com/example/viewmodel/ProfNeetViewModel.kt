@@ -65,6 +65,10 @@ sealed interface DrillUiState {
         val selectedOption: String? = null,
         val revealed: Boolean = false,
         val savedBookmark: Boolean = false,
+        val questionNumber: Int = 1,
+        val sessionSubject: NeetSubject = question.subject,
+        val sessionChapter: String = question.chapter,
+        val isMixedTypes: Boolean = true,
     ) : DrillUiState
     data class Error(val message: String) : DrillUiState
 }
@@ -496,28 +500,80 @@ class ProfNeetViewModel(
         _snackbarMessage.value = "Session deleted"
     }
 
-    // --- Drill Lab ---
+    // --- Drill Lab (continuous same-topic varied NEET MCQ session) ---
+
+    private val seenDrillQuestionStems = mutableListOf<String>()
+    private var drillVariationIndex = 0
+    private var activeDrillSubject: NeetSubject? = null
+    private var activeDrillChapter: String = ""
+    private var activeDrillType: DrillQuestionType = DrillQuestionType.MCQ
+    private var activeDrillMixedTypes: Boolean = true
 
     fun generateDrill(
         subject: NeetSubject,
         chapter: String,
         questionType: DrillQuestionType,
+        mixedTypes: Boolean = false,
+        isNextInSession: Boolean = false,
     ) {
         if (onRequireProAccess?.invoke() == false) return
-        _drillState.value = DrillUiState.Loading
+
+        val chapterCleaned = chapter.trim()
+        val sameTopicAsActive = activeDrillSubject == subject && activeDrillChapter == chapterCleaned
+        if (!isNextInSession && !sameTopicAsActive) {
+            seenDrillQuestionStems.clear()
+            drillVariationIndex = 0
+        } else if (isNextInSession) {
+            drillVariationIndex += 1
+        } else if (seenDrillQuestionStems.isNotEmpty()) {
+            drillVariationIndex += 1
+        }
+
+        activeDrillSubject = subject
+        activeDrillChapter = chapterCleaned
+        activeDrillType = questionType
+        activeDrillMixedTypes = mixedTypes
+
+        val typeForThisQuestion = if (mixedTypes) {
+            val cycle = listOf(
+                DrillQuestionType.MCQ,
+                DrillQuestionType.ASSERTION_REASON,
+                DrillQuestionType.STATEMENT,
+            )
+            cycle[drillVariationIndex % cycle.size]
+        } else {
+            questionType
+        }
+
+        val currentNumber = drillVariationIndex + 1
+        val avoidList = seenDrillQuestionStems.toList()
         val lang = _activeLanguage.value
+
+        _drillState.value = DrillUiState.Loading
         viewModelScope.launch {
             try {
                 val question = aiService.generateDrillQuestion(
                     subject = subject,
-                    chapter = chapter,
-                    questionType = questionType,
+                    chapter = chapterCleaned,
+                    questionType = typeForThisQuestion,
                     language = lang,
+                    avoidConcepts = avoidList,
+                    variationIndex = drillVariationIndex,
                 )
-                _drillState.value = DrillUiState.Ready(question = question)
+                seenDrillQuestionStems.add(question.questionText.take(120))
+                if (seenDrillQuestionStems.size > 16) {
+                    seenDrillQuestionStems.removeAt(0)
+                }
+                _drillState.value = DrillUiState.Ready(
+                    question = question,
+                    questionNumber = currentNumber,
+                    sessionSubject = subject,
+                    sessionChapter = chapterCleaned.ifBlank { question.chapter },
+                    isMixedTypes = mixedTypes,
+                )
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Drill generation timed out", e)
-                _drillState.value = DrillUiState.Error("Drill generation timed out. Tap Generate to retry.")
+                _drillState.value = DrillUiState.Error("Drill generation timed out. Tap Next MCQ to retry.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -527,6 +583,23 @@ class ProfNeetViewModel(
                 )
             }
         }
+    }
+
+    fun nextDrillQuestion() {
+        val subj = activeDrillSubject ?: return
+        generateDrill(
+            subject = subj,
+            chapter = activeDrillChapter,
+            questionType = activeDrillType,
+            mixedTypes = activeDrillMixedTypes,
+            isNextInSession = true,
+        )
+    }
+
+    fun resetDrillToPicker() {
+        _drillState.value = DrillUiState.Idle
+        seenDrillQuestionStems.clear()
+        drillVariationIndex = 0
     }
 
     fun submitDrillAnswer(optionLetter: String) {

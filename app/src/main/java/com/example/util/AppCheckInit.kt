@@ -9,7 +9,6 @@ import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -107,23 +106,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             return
         }
 
-        if (!BuildConfig.DEBUG) {
-            // Google Play Store Release builds: verify automatically on every user's device
-            // via Play Integrity without needing per-device debug tokens or user interaction.
-            if (factoryInstalledInProcess.compareAndSet(false, true)) {
-                appCheck.installAppCheckProviderFactory(
-                    PlayIntegrityAppCheckProviderFactory.getInstance()
-                )
-                appCheck.setTokenAutoRefreshEnabled(true)
-            }
-            activeAppCheckProvider = "PlayIntegrity"
-            appCheckInitError = null
-            Log.d(TAG, "PlayIntegrityAppCheckProviderFactory installed (Play Store release mode).")
-            return
-        }
-
-        // Default on phones in debug builds (e.g. GitHub-built debug APKs without emulator Intent extra):
-        // use reCAPTCHA Enterprise instead of generating an unregistered random debug token.
+        // Direct website APK release builds and phone debug builds (without emulator Intent extra):
+        // use reCAPTCHA Enterprise so every user verifies automatically once SHA-256 is registered.
         val resId = appContext.resources.getIdentifier(
             RECAPTCHA_SITE_KEY_RES,
             "string",
@@ -277,7 +261,7 @@ fun formatFriendlyAiError(e: Exception, fallback: String): String {
             if (BuildConfig.DEBUG) {
                 "Is APK me Firebase config (google-services.json) missing hai. GitHub Settings → Secrets me 'GOOGLE_SERVICES_JSON' add karke naya APK build karein."
             } else {
-                "App configuration error. Please reinstall Prof. NEET from Google Play Store."
+                "App configuration error. Please download the latest Prof. NEET APK from the official website."
             }
 
         msg.contains("App Check token is invalid", ignoreCase = true) ||
@@ -287,7 +271,7 @@ fun formatFriendlyAiError(e: Exception, fallback: String): String {
                 val detail = appCheckInitError?.let { " ($it)" }.orEmpty()
                 "Firebase App Check verify nahi hua [Provider: $activeAppCheckProvider$detail]. Neeche 'Fix App Check' par tap karke Debug Token ya reCAPTCHA setup karein."
             } else {
-                "Security verification (Play Integrity) failed. Please install Prof. NEET from Google Play Store and make sure Google Play Services & device date/time are up to date."
+                "Security verification failed. Please download the latest Prof. NEET APK from the official website and check your internet connection and device date/time."
             }
         }
 

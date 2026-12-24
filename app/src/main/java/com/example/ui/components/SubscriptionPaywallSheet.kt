@@ -1,8 +1,6 @@
 package com.example.ui.components
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -29,12 +27,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -45,11 +47,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,29 +70,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.billing.BillingManager
+import com.example.billing.SubscriptionPhase
 import com.example.billing.SubscriptionUiState
 
-private fun Context.findActivity(): Activity? {
-    var ctx: Context? = this
-    while (ctx is ContextWrapper) {
-        if (ctx is Activity) return ctx
-        ctx = ctx.baseContext
-    }
-    return null
-}
-
 /**
- * Full-screen paid trial gate shown in Release builds when the user does not have an active
- * Google Play subscription. There is no free tier: ₹10 for 10 days trial, then ₹100/month.
+ * Full-screen paid gate shown in Release website APKs right after Phone OTP login:
+ * - SubscriptionPhase.TRIAL_OFFER -> ₹10 for 10 days all-access trial screen
+ * - SubscriptionPhase.RENEWAL_DUE -> Automatically switches to ₹100 / month recharge screen after 10 days
+ *
+ * There is no free plan.
  */
 @Composable
 fun SubscriptionPaywallGate(
     state: SubscriptionUiState,
-    onStartSubscription: (Activity) -> Unit,
-    onRestorePurchases: () -> Unit,
+    onOpenCheckout: (Context) -> Unit,
+    onVerifyPayment: (String) -> Unit,
     onOpenPrivacy: () -> Unit,
     modifier: Modifier = Modifier,
+    verifiedPhoneLabel: String? = null,
+    onChangePhoneSignOut: (() -> Unit)? = null,
 ) {
+    val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize(),
@@ -118,22 +124,67 @@ fun SubscriptionPaywallGate(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.app_name),
+                        text = if (isRenewal) "Continue with Prof. NEET" else stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = "Start your 10-day all-access trial to unlock all features",
+                        text = if (isRenewal) {
+                            "Your 10-day trial is complete — recharge ₹100/month to continue"
+                        } else {
+                            "Mobile verified! Start your ₹10 / 10-day trial to unlock every feature"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
 
+                if (!verifiedPhoneLabel.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = if (onChangePhoneSignOut != null) 4.dp else 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhoneAndroid,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = verifiedPhoneLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            if (onChangePhoneSignOut != null) {
+                                TextButton(
+                                    onClick = onChangePhoneSignOut,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                        contentDescription = "Switch mobile number",
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Switch", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 PaywallPlanContent(
                     state = state,
-                    onStartSubscription = onStartSubscription,
-                    onRestorePurchases = onRestorePurchases,
+                    onOpenCheckout = onOpenCheckout,
+                    onVerifyPayment = onVerifyPayment,
                 )
 
                 TextButton(
@@ -159,10 +210,12 @@ fun SubscriptionPaywallGate(
 @Composable
 fun SubscriptionPaywallSheet(
     state: SubscriptionUiState,
-    onStartSubscription: (Activity) -> Unit,
-    onRestorePurchases: () -> Unit,
+    onOpenCheckout: (Context) -> Unit,
+    onVerifyPayment: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -190,12 +243,16 @@ fun SubscriptionPaywallSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Prof. NEET Pro",
+                        text = if (isRenewal) "Monthly Recharge" else "Prof. NEET Pro",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = if (state.isSubscribed) "Subscription Active" else "All-Access Trial & Monthly Plan",
+                        text = when {
+                            state.isSubscribed -> "${state.activePlanLabel} • ${state.daysRemaining} days left"
+                            isRenewal -> "10-day trial completed • ₹100 / month"
+                            else -> "₹10 for 10 days trial → ₹100 / month"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )
@@ -207,8 +264,8 @@ fun SubscriptionPaywallSheet(
 
             PaywallPlanContent(
                 state = state,
-                onStartSubscription = onStartSubscription,
-                onRestorePurchases = onRestorePurchases,
+                onOpenCheckout = onOpenCheckout,
+                onVerifyPayment = onVerifyPayment,
             )
         }
     }
@@ -217,16 +274,24 @@ fun SubscriptionPaywallSheet(
 @Composable
 private fun PaywallPlanContent(
     state: SubscriptionUiState,
-    onStartSubscription: (Activity) -> Unit,
-    onRestorePurchases: () -> Unit,
+    onOpenCheckout: (Context) -> Unit,
+    onVerifyPayment: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val activity = context.findActivity()
+    var identifierInput by remember(state.savedIdentifier) { mutableStateOf(state.savedIdentifier) }
+    val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+        color = if (isRenewal) {
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        },
+        border = BorderStroke(
+            1.5.dp,
+            if (isRenewal) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -235,27 +300,40 @@ private fun PaywallPlanContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primary,
+                color = if (isRenewal) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
             ) {
-                Text(
-                    text = if (state.hasIntroOffer) "10-DAY ALL-ACCESS TRIAL" else "MONTHLY SUBSCRIPTION",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+                ) {
+                    if (isRenewal) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(
+                        text = if (isRenewal) "10-DAY TRIAL COMPLETED" else "10-DAY ALL-ACCESS TRIAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isRenewal) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             Text(
-                text = if (state.hasIntroOffer) state.introPriceText else state.recurringPriceText,
+                text = if (isRenewal) state.recurringPriceText else state.introPriceText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = if (state.hasIntroOffer) {
-                    "Full access to every feature for 10 days. Then ${state.recurringPriceText} (auto-renews monthly). Cancel anytime in Google Play before renewal."
+                text = if (isRenewal) {
+                    "Your 10-day trial is over. Recharge ${state.recurringPriceText} to keep all features unlocked — your notes, bookmarks, and drill history stay safe."
                 } else {
-                    "Full access to every feature. Auto-renews monthly via Google Play. Cancel anytime."
+                    "Full access to every feature for 10 days. Then ${state.recurringPriceText} automatically shown after your trial ends. Pay securely via UPI AutoPay, Card, or Net Banking."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -275,7 +353,7 @@ private fun PaywallPlanContent(
             ProFeatureRow("Prof. NEET AI Mentor (English, Hinglish & Hindi)")
             ProFeatureRow("4-Part Photo & Text Doubt Solver + 10-sec tricks")
             ProFeatureRow("NCERT PDF Audio Reader + live translation & Q&A")
-            ProFeatureRow("Trap MCQs, Mock & PYQ Tests (+4 / −1) + Diagram Quiz")
+            ProFeatureRow("Unlimited Same-Topic Mixed MCQs, Mocks & PYQs")
             ProFeatureRow("Revision Toolkit, Audio Recap, Spaced Review & Vault")
         }
     }
@@ -297,7 +375,7 @@ private fun PaywallPlanContent(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Prof. NEET Pro is active on this Google account.",
+                    text = state.statusMessage ?: "Prof. NEET Pro is active on this device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
@@ -305,35 +383,75 @@ private fun PaywallPlanContent(
         }
     } else {
         Button(
-            onClick = { activity?.let(onStartSubscription) },
-            enabled = !state.isLoading && activity != null,
+            onClick = { onOpenCheckout(context) },
+            enabled = !state.isLoading,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
                 .testTag("start_subscription_button"),
         ) {
-            if (state.isLoading) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isRenewal) {
+                    "Recharge — ${state.recurringPriceText}"
+                } else {
+                    "Start Trial — ${state.introPriceText}"
+                },
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        // Verification section after user completes payment on checkout page
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
-                    text = if (state.hasIntroOffer) {
-                        "Start Trial — ${state.introPriceText}"
-                    } else {
-                        "Subscribe — ${state.recurringPriceText}"
-                    },
-                    fontWeight = FontWeight.Bold,
+                    text = if (isRenewal) "Already recharged? Verify payment" else "Already paid? Verify your trial",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
+                OutlinedTextField(
+                    value = identifierInput,
+                    onValueChange = { identifierInput = it },
+                    label = { Text("Phone, Email, or Payment ID") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("payment_identifier_input"),
+                )
+                OutlinedButton(
+                    onClick = { onVerifyPayment(identifierInput) },
+                    enabled = !state.isLoading,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("verify_payment_button"),
+                ) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Verifying...")
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Verify Payment")
+                    }
+                }
             }
         }
     }
@@ -351,7 +469,7 @@ private fun PaywallPlanContent(
                 modifier = Modifier.padding(12.dp),
             )
         }
-    } else if (!state.statusMessage.isNullOrBlank()) {
+    } else if (!state.statusMessage.isNullOrBlank() && !state.isSubscribed) {
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -371,36 +489,30 @@ private fun PaywallPlanContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedButton(
-            onClick = onRestorePurchases,
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .testTag("restore_purchase_button"),
-        ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Restore")
-        }
-        OutlinedButton(
             onClick = {
-                val intent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse(BillingManager.MANAGE_SUBSCRIPTIONS_URL),
-                )
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BillingManager.WEBSITE_URL))
                 runCatching { context.startActivity(intent) }
             },
             shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .testTag("manage_subscription_button"),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) {
             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Manage Plan")
+            Text("Website")
+        }
+        OutlinedButton(
+            onClick = {
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${BillingManager.SUPPORT_EMAIL}"))
+                runCatching { context.startActivity(intent) }
+            },
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) {
+            Icon(Icons.Rounded.SupportAgent, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Support")
         }
     }
 
@@ -415,7 +527,7 @@ private fun PaywallPlanContent(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            text = "Secured by Google Play Billing • Pay via UPI AutoPay, Card or Net Banking • Cancel anytime.",
+            text = "Direct secure checkout • UPI AutoPay, Card & Net Banking • Support: ${BillingManager.SUPPORT_EMAIL}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -390,7 +390,7 @@ fun AppCheckFixSheet(
                 )
             } else {
                 Text(
-                    text = "Play Integrity security verification is active for Google Play Store releases.",
+                    text = "reCAPTCHA security verification is active for official website APK releases.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
