@@ -73,7 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
-import com.example.auth.PhoneAuthManager
+import com.example.auth.GoogleAuthManager
 import com.example.billing.BillingManager
 import com.example.data.LocalStudyStore
 import com.example.data.NeetSubject
@@ -81,7 +81,7 @@ import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
 import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
-import com.example.ui.components.PhoneOtpLoginGate
+import com.example.ui.components.GoogleLoginGate
 import com.example.ui.components.PrivacyAndAboutSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.ui.components.SubscriptionPaywallGate
@@ -152,8 +152,8 @@ fun ProfNeetApp() {
     val sharedStore = remember(context) { LocalStudyStore(context.applicationContext) }
     val billingManager = remember(context) { BillingManager(context.applicationContext) }
     val subscriptionState by billingManager.state.collectAsStateWithLifecycle()
-    val phoneAuthManager = remember { PhoneAuthManager() }
-    val phoneAuthState by phoneAuthManager.state.collectAsStateWithLifecycle()
+    val googleAuthManager = remember { GoogleAuthManager() }
+    val googleAuthState by googleAuthManager.state.collectAsStateWithLifecycle()
 
     val vm: ProfNeetViewModel = viewModel(
         factory = viewModelFactory {
@@ -217,9 +217,9 @@ fun ProfNeetApp() {
     var showPaywallSheet by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
-    var showOtpPreview by remember { mutableStateOf(false) }
+    var showLoginPreview by remember { mutableStateOf(false) }
 
-    DisposableEffect(billingManager, phoneAuthManager, vm, masteryVm) {
+    DisposableEffect(billingManager, googleAuthManager, vm, masteryVm) {
         billingManager.startConnection()
         val gate: () -> Boolean = {
             val allowed = billingManager.hasProAccess()
@@ -232,14 +232,21 @@ fun ProfNeetApp() {
             vm.onRequireProAccess = null
             masteryVm.onRequireProAccess = null
             billingManager.endConnection()
-            phoneAuthManager.dispose()
+            googleAuthManager.dispose()
         }
     }
 
-    // Automatically prefill & verify payment as soon as mobile OTP verification succeeds
-    LaunchedEffect(phoneAuthState.isAuthenticated, phoneAuthState.verifiedLocalPhone10) {
-        if (phoneAuthState.isAuthenticated && phoneAuthState.verifiedLocalPhone10.isNotBlank()) {
-            billingManager.onPhoneVerified(phoneAuthState.verifiedLocalPhone10)
+    // Try silent Google auto sign-in for returning users on startup (Release builds)
+    LaunchedEffect(googleAuthManager) {
+        if (!com.example.BuildConfig.DEBUG && !googleAuthState.isAuthenticated) {
+            googleAuthManager.attemptAutoSignIn(context)
+        }
+    }
+
+    // Automatically prefill & verify payment as soon as Google Sign-In succeeds
+    LaunchedEffect(googleAuthState.isAuthenticated, googleAuthState.email) {
+        if (googleAuthState.isAuthenticated && googleAuthState.email.isNotBlank()) {
+            billingManager.onAccountVerified(googleAuthState.email)
         }
     }
 
@@ -251,9 +258,9 @@ fun ProfNeetApp() {
         }
     }
 
-    val needsOtpLogin = !com.example.BuildConfig.DEBUG && !phoneAuthState.isAuthenticated
+    val needsLogin = !com.example.BuildConfig.DEBUG && !googleAuthState.isAuthenticated
     val isLockedBehindPaywall = !com.example.BuildConfig.DEBUG && !subscriptionState.isSubscribed
-    val isGated = needsOtpLogin || isLockedBehindPaywall || showOtpPreview
+    val isGated = needsLogin || isLockedBehindPaywall || showLoginPreview
 
     LaunchedEffect(snackbarMsg) {
         if (!snackbarMsg.isNullOrBlank()) {
@@ -271,17 +278,13 @@ fun ProfNeetApp() {
         }
     }
 
-    if (needsOtpLogin || showOtpPreview) {
-        PhoneOtpLoginGate(
-            state = phoneAuthState,
-            onPhoneInputChange = phoneAuthManager::updatePhoneInput,
-            onSendOtp = { phoneAuthManager.sendOtp(context, isResend = false) },
-            onResendOtp = { phoneAuthManager.sendOtp(context, isResend = true) },
-            onVerifyOtp = phoneAuthManager::verifyOtp,
-            onChangePhone = phoneAuthManager::backToPhoneStep,
+    if (needsLogin || showLoginPreview) {
+        GoogleLoginGate(
+            state = googleAuthState,
+            onSignInClick = { googleAuthManager.signInWithGoogle(context) },
             onOpenPrivacy = { showPrivacySheet = true },
-            onDismissPreview = if (showOtpPreview && !needsOtpLogin) {
-                { showOtpPreview = false }
+            onDismissPreview = if (showLoginPreview && !needsLogin) {
+                { showLoginPreview = false }
             } else null,
         )
         if (showPrivacySheet) {
@@ -296,10 +299,11 @@ fun ProfNeetApp() {
             onOpenCheckout = { ctx -> billingManager.openCheckout(ctx) },
             onVerifyPayment = { id -> billingManager.verifySubscription(id) },
             onOpenPrivacy = { showPrivacySheet = true },
-            verifiedPhoneLabel = phoneAuthState.maskedPhoneLabel.ifBlank { null },
+            verifiedPhoneLabel = googleAuthState.accountLabel.ifBlank { null },
             onChangePhoneSignOut = {
-                phoneAuthManager.signOut()
-                billingManager.clearOnSignOut()
+                googleAuthManager.signOut(context) {
+                    billingManager.clearOnSignOut()
+                }
             },
         )
         if (showPrivacySheet) {
@@ -732,19 +736,20 @@ fun ProfNeetApp() {
                     )
                 }
 
-                if (phoneAuthState.isAuthenticated) {
+                if (googleAuthState.isAuthenticated) {
                     OutlinedButton(
                         onClick = {
                             showSettingsSheet = false
-                            phoneAuthManager.signOut()
-                            billingManager.clearOnSignOut()
+                            googleAuthManager.signOut(context) {
+                                billingManager.clearOnSignOut()
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("settings_signout_phone_button"),
+                            .testTag("settings_signout_account_button"),
                     ) {
-                        Text("Sign Out (${phoneAuthState.maskedPhoneLabel})")
+                        Text("Sign Out (${googleAuthState.accountLabel})")
                     }
                 }
 
@@ -767,14 +772,14 @@ fun ProfNeetApp() {
                     OutlinedButton(
                         onClick = {
                             showSettingsSheet = false
-                            showOtpPreview = true
+                            showLoginPreview = true
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("preview_otp_login_button"),
+                            .testTag("preview_google_login_button"),
                     ) {
-                        Text("Preview Phone OTP Login")
+                        Text("Preview Google Login")
                     }
                     OutlinedButton(
                         onClick = {

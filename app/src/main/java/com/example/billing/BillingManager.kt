@@ -174,12 +174,12 @@ class BillingManager(context: Context) {
     }
 
     /**
-     * Called right after Firebase Phone OTP login succeeds so the user's verified phone number
+     * Called right after Google Sign-In succeeds so the user's verified email
      * auto-prefills the verification box and silently restores any active plan or expired-trial state.
      */
-    fun onPhoneVerified(phone10Digits: String) {
-        val cleaned = phone10Digits.filter { it.isDigit() }.takeLast(10)
-        if (cleaned.length != 10) return
+    fun onAccountVerified(identifier: String) {
+        val cleaned = identifier.trim()
+        if (cleaned.isEmpty()) return
         val existingId = prefs.getString(KEY_IDENTIFIER, "").orEmpty()
         if (existingId.isBlank()) {
             prefs.edit { putString(KEY_IDENTIFIER, cleaned) }
@@ -188,6 +188,14 @@ class BillingManager(context: Context) {
         if (verifyUrl.isNotEmpty()) {
             verifySubscription(cleaned, silent = true)
         }
+    }
+
+    /**
+     * Compatibility helper for phone-based verification.
+     */
+    fun onPhoneVerified(phone10Digits: String) {
+        val cleaned = phone10Digits.filter { it.isDigit() }.takeLast(10)
+        if (cleaned.length == 10) onAccountVerified(cleaned)
     }
 
     /**

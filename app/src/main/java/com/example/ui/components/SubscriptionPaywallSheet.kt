@@ -29,10 +29,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
@@ -74,7 +74,7 @@ import com.example.billing.SubscriptionPhase
 import com.example.billing.SubscriptionUiState
 
 /**
- * Full-screen paid gate shown in Release website APKs right after Phone OTP login:
+ * Full-screen paid gate shown in Release website APKs right after Google Sign-In:
  * - SubscriptionPhase.TRIAL_OFFER -> ₹10 for 10 days all-access trial screen
  * - SubscriptionPhase.RENEWAL_DUE -> Automatically switches to ₹100 / month recharge screen after 10 days
  *
@@ -133,7 +133,7 @@ fun SubscriptionPaywallGate(
                         text = if (isRenewal) {
                             "Your 10-day trial is complete — recharge ₹100/month to continue"
                         } else {
-                            "Mobile verified! Start your ₹10 / 10-day trial to unlock every feature"
+                            "Signed in! Start your ₹10 / 10-day trial to unlock every feature"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -151,7 +151,7 @@ fun SubscriptionPaywallGate(
                             modifier = Modifier.padding(start = 12.dp, end = if (onChangePhoneSignOut != null) 4.dp else 12.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PhoneAndroid,
+                                imageVector = Icons.Rounded.AccountCircle,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(16.dp),
@@ -170,7 +170,7 @@ fun SubscriptionPaywallGate(
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                        contentDescription = "Switch mobile number",
+                                        contentDescription = "Switch Google account",
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))

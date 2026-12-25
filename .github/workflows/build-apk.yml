@@ -77,6 +77,11 @@ jobs:
           fi
           if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+          elif [ -f app/google-services.json ]; then
+            echo "Using app/google-services.json from repository."
+          else
+            echo "::warning::app/google-services.json is missing! Add GOOGLE_SERVICES_JSON in GitHub Secrets so AI Studio pushes never break Firebase or Google Sign-In."
           fi
 
       - name: Cache Gradle packages
@@ -125,6 +130,8 @@ jobs:
   build-website-release-apk:
     name: Build Signed Website Release APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -214,6 +221,12 @@ jobs:
           fi
           if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+          elif [ -f app/google-services.json ]; then
+            echo "Using app/google-services.json from repository."
+          else
+            echo "::error::app/google-services.json is missing! Add GOOGLE_SERVICES_JSON in GitHub Secrets (copy full google-services.json from Firebase Console) so every future push builds with Firebase & Google Sign-In automatically."
+            exit 1
           fi
 
       - name: Cache Gradle packages
@@ -264,3 +277,26 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Auto-publish Prof-NEET.apk to GitHub Releases (Latest)
+        if: steps.check_secrets.outputs.ready == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          RELEASE_TAG="v1.0.${RUN_NUMBER}"
+          RELEASE_TITLE="Prof. NEET ${RELEASE_TAG}"
+          cp app/build/outputs/apk/release/app-release.apk Prof-NEET.apk
+          echo "Publishing ${RELEASE_TITLE} (Prof-NEET.apk) as Latest release..."
+          if gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" Prof-NEET.apk --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" --latest
+          else
+            gh release create "$RELEASE_TAG" Prof-NEET.apk \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "$RELEASE_TITLE" \
+              --notes "Auto-built signed Prof. NEET Website Release APK (Run #${RUN_NUMBER})." \
+              --latest
+          fi
+          echo "Done! Website Download button now serves ${RELEASE_TAG} (Prof-NEET.apk)."
