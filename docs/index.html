@@ -50,6 +50,12 @@
       border-radius: 10px;
       border: 1px solid var(--border);
     }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
     nav a.link {
       color: var(--muted);
       text-decoration: none;
@@ -193,6 +199,59 @@
     }
     .steps li { margin-bottom: 8px; }
     .steps strong { color: var(--text); }
+    .callout {
+      margin-top: 16px;
+      background: rgba(245, 190, 79, 0.10);
+      border: 1px solid rgba(245, 190, 79, 0.45);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .callout-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--gold);
+      margin: 0 0 6px;
+    }
+    .callout ol {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text);
+      font-size: 14px;
+    }
+    .callout li { margin-bottom: 4px; }
+    .support-box {
+      background: linear-gradient(135deg, #132c37, #10212b);
+      border: 1.5px solid rgba(78, 205, 196, 0.55);
+      border-radius: 20px;
+      padding: 22px;
+      margin-bottom: 24px;
+    }
+    .support-box h2 {
+      margin: 0 0 8px;
+      font-size: 22px;
+    }
+    .support-list {
+      margin: 0 0 18px;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .support-list li { margin-bottom: 8px; }
+    .support-list strong { color: var(--text); }
+    .btn-whatsapp {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: #25d366;
+      color: #082012;
+      font-weight: 800;
+      font-size: 15px;
+      text-decoration: none;
+      padding: 13px 20px;
+      border-radius: 14px;
+    }
+    .btn-whatsapp:hover { filter: brightness(1.06); }
     footer {
       border-top: 1px solid var(--border);
       padding-top: 20px;
@@ -215,13 +274,16 @@
         <img src="./icon.png" alt="Prof. NEET icon" />
         <span>Prof. NEET</span>
       </a>
-      <a class="link" href="./privacy-policy.html">Privacy Policy</a>
+      <div class="nav-links">
+        <a class="link" href="#support">Help &amp; Support</a>
+        <a class="link" href="./privacy-policy.html">Privacy Policy</a>
+      </div>
     </nav>
 
     <div class="hero">
       <img class="banner" src="./banner.png" alt="Prof. NEET — Physics, Chemistry, Biology" />
       <div class="hero-body">
-        <div class="pill">Official Android APK &bull; v1.2</div>
+        <div class="pill">Official Android APK &bull; v1.3</div>
         <h1>Master NCERT. Spot Every NEET Trap.</h1>
         <p class="lead">AI-assisted NEET-UG professor for Physics, Chemistry, and Biology — with English, Hinglish &amp; Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts.</p>
         <div class="cta-row">
@@ -240,8 +302,37 @@
       <div class="pill">Simple All-Access Plan</div>
       <h2>Every Feature Unlocked</h2>
       <div class="price-big">&#8377;10 for 10 Days Trial</div>
-      <p style="margin:0 0 10px; color:#b8ccd5;">Full access to AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition &amp; Formula Vault. After 10 days: <strong>&#8377;100 / month</strong> via UPI AutoPay, Card, or Net Banking.</p>
-      <p style="margin:0; font-size:13px; color:#9eb5c0;"><strong>How to activate:</strong> Open app &rarr; Pay &#8377;10 trial &rarr; Enter your checkout Email, 10-digit Phone, or Razorpay Payment ID &rarr; Tap <em>Verify Payment</em>. Need billing or refund help? Email <a href="mailto:akashsisodiya982@gmail.com" style="color:var(--gold);">akashsisodiya982@gmail.com</a>.</p>
+      <p style="margin:0 0 10px; color:#b8ccd5;">Full access to AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition &amp; Formula Vault. After 10 days: <strong>&#8377;100 / month</strong> via UPI, Card, or Net Banking.</p>
+      <div class="callout">
+        <div class="callout-title">&#9888;&#65039; Payment Karne Se Pehle Zaroor Padhein (Important)</div>
+        <ol>
+          <li>Payment complete hone ke baad aapki screen par ek box aayega jisme <strong>Payment ID</strong> (jaise <code>pay_...</code>) likhi hogi.</li>
+          <li>Us <strong>Payment ID ko copy</strong> kar lein (aur safe side ke liye screenshot bhi le lein).</li>
+          <li>Wapas <strong>Prof. NEET app</strong> me aayein, verification box (<em>Phone, Email, or Payment ID</em>) me wo <strong>Payment ID paste</strong> karein, aur <strong>Verify Payment</strong> button par click karein &mdash; aapka app turant unlock ho jayega!</li>
+        </ol>
+      </div>
+      <p style="margin:12px 0 0; font-size:13px; color:#9eb5c0;">Checkout me wahi Gmail daalein jisse app me Google Sign-In kiya hai. Koi dikkat ho to neeche <a href="#support" style="color:var(--gold);">Help &amp; Support</a> par contact karein.</p>
+    </div>
+
+    <div class="support-box" id="support">
+      <div class="pill">Help, Support &amp; Ideas</div>
+      <h2>Koi Problem, Payment Issue ya Naya Idea?</h2>
+      <ul class="support-list">
+        <li><strong>App me koi gadbad ya problem aa rahi hai?</strong> Uska <strong>screenshot</strong> lekar hamare Support number <strong>+91 88189 07515</strong> par bhej dein &mdash; aapki problem kuchh hi samay me theek kar di jayegi.</li>
+        <li><strong>Payment related issue hai?</strong> (Paise kat gaye ya unlock nahi hua) Screenshot aur apni <strong>Payment ID</strong> ke saath is number par contact karein &mdash; aapki problem turant resolve ki jayegi.</li>
+        <li><strong>Koi extraordinary idea ya naya feature chahiye?</strong> Agar aap Prof. NEET me koi zabardast naya feature ya idea add karwana chahte hain, to bhi is number par contact karke apne ideas share kar sakte hain!</li>
+      </ul>
+      <div class="cta-row">
+        <a class="btn-whatsapp" href="https://wa.me/918818907515?text=Hi%20Prof.%20NEET%20Support%2C%20mujhe%20madad%20chahiye%3A" target="_blank" rel="noopener">
+          &#128172; WhatsApp Support (+91 88189 07515)
+        </a>
+        <a class="btn-secondary" href="tel:+918818907515">
+          &#128222; Call Now
+        </a>
+        <a class="btn-secondary" href="mailto:akashsisodiya982@gmail.com">
+          &#9993;&#65039; Email Support
+        </a>
+      </div>
     </div>
 
     <div class="grid">
@@ -282,7 +373,7 @@
     </div>
 
     <footer>
-      <div>&copy; 2026 Prof. NEET &bull; <a href="./privacy-policy.html">Privacy Policy</a> &bull; <a href="./terms-and-refunds.html">Terms &amp; Refunds</a> &bull; Contact: <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a></div>
+      <div>&copy; 2026 Prof. NEET &bull; <a href="#support">Help &amp; Support (+91 88189 07515)</a> &bull; <a href="./privacy-policy.html">Privacy Policy</a> &bull; <a href="./terms-and-refunds.html">Terms &amp; Refunds</a> &bull; <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a></div>
       <div class="disclaimer">Digital subscription app (no physical shipping). Prof. NEET is an independent educational study companion and is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT.</div>
     </footer>
   </div>

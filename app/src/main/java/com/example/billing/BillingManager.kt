@@ -439,5 +439,7 @@ class BillingManager(context: Context) {
         const val DEFAULT_MONTHLY_CHECKOUT_URL = "https://rzp.io/rzp/qnuyJzZG"
         const val WEBSITE_URL = "https://akashsisodiya982-ops.github.io/Neet-worl-/"
         const val SUPPORT_EMAIL = "akashsisodiya982@gmail.com"
+        const val SUPPORT_PHONE = "+91 88189 07515"
+        const val SUPPORT_WHATSAPP_URL = "https://wa.me/918818907515"
     }
 }

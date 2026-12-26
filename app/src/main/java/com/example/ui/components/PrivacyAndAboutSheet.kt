@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.billing.BillingManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +90,50 @@ fun PrivacyAndAboutSheet(
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Help, Support & Ideas",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = "• App me koi gadbad ya problem aaye? Uska screenshot lekar ${BillingManager.SUPPORT_PHONE} par bhejein — kuchh time me fix kar di jayegi.\n" +
+                            "• Payment related issue ho to screenshot aur Payment ID ke saath contact karein.\n" +
+                            "• Koi extraordinary idea ya naya feature add karwana chahte ho? Apne ideas bhi is number par share karein!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Button(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BillingManager.SUPPORT_WHATSAPP_URL))
+                            runCatching { context.startActivity(intent) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("whatsapp_support_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SupportAgent,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("WhatsApp Support (${BillingManager.SUPPORT_PHONE})")
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -100,10 +147,10 @@ fun PrivacyAndAboutSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "• No account or login is required. Your chats, notes, drills, bookmarks, daily missions, and PDF page references are stored locally on your device.\n" +
+                        text = "• Google Sign-In is used for account verification and subscription sync. Your chats, notes, drills, bookmarks, daily missions, and PDF page references are stored locally on your device.\n" +
                             "• When you ask an AI question, analyze a study page, or upload a question photo, that prompt or selected image is sent securely over HTTPS to Firebase AI Logic (Google Gemini) solely to generate your study response.\n" +
                             "• Firebase App Check (reCAPTCHA Enterprise) verifies genuine app installs to protect the AI service from abuse.\n" +
-                            "• Subscription payments are processed via an external secure HTTPS payment gateway (UPI AutoPay, Card, Net Banking). No card or UPI PIN is stored in the app.\n" +
+                            "• Subscription payments are processed via an external secure HTTPS payment gateway (UPI, Card, Net Banking). No card or UPI PIN is stored in the app.\n" +
                             "• No ads, no background location, no contacts, and no broad gallery permissions are used.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -176,7 +223,7 @@ fun PrivacyAndAboutSheet(
             }
 
             Text(
-                text = "Support: akashsisodiya982@gmail.com",
+                text = "Support: ${BillingManager.SUPPORT_PHONE} • ${BillingManager.SUPPORT_EMAIL}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp),

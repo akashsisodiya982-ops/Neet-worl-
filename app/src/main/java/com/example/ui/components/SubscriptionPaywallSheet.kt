@@ -382,6 +382,30 @@ private fun PaywallPlanContent(
             }
         }
     } else {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Payment karne se pehle dhyan dein:",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                Text(
+                    text = "Payment complete hone ke baad screen par aane wale box se Payment ID (pay_...) copy kar lein. Wapas app me aakar neeche verification box me Payment ID paste karein aur 'Verify Payment' par tap karein.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
         Button(
             onClick = { onOpenCheckout(context) },
             enabled = !state.isLoading,
@@ -503,7 +527,7 @@ private fun PaywallPlanContent(
         }
         OutlinedButton(
             onClick = {
-                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${BillingManager.SUPPORT_EMAIL}"))
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BillingManager.SUPPORT_WHATSAPP_URL))
                 runCatching { context.startActivity(intent) }
             },
             shape = RoundedCornerShape(12.dp),
@@ -512,9 +536,15 @@ private fun PaywallPlanContent(
         ) {
             Icon(Icons.Rounded.SupportAgent, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Support")
+            Text("Help / Support")
         }
     }
+
+    Text(
+        text = "App problem ka screenshot, payment issue, ya koi naya feature idea? ${BillingManager.SUPPORT_PHONE} (WhatsApp) par bhejein.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +557,7 @@ private fun PaywallPlanContent(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            text = "Direct secure checkout • UPI, Card & Net Banking • Support: ${BillingManager.SUPPORT_EMAIL}",
+            text = "Direct secure checkout • UPI, Card & Net Banking • Support: ${BillingManager.SUPPORT_PHONE}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
