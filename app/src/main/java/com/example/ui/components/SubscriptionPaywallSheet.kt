@@ -333,7 +333,7 @@ private fun PaywallPlanContent(
                 text = if (isRenewal) {
                     "Your 10-day trial is over. Recharge ${state.recurringPriceText} to keep all features unlocked — your notes, bookmarks, and drill history stay safe."
                 } else {
-                    "Full access to every feature for 10 days. Then ${state.recurringPriceText} automatically shown after your trial ends. Pay securely via UPI AutoPay, Card, or Net Banking."
+                    "Full access to every feature for 10 days. Then ${state.recurringPriceText} after your trial ends. Pay securely via UPI, Card, or Net Banking."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -527,7 +527,7 @@ private fun PaywallPlanContent(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            text = "Direct secure checkout • UPI AutoPay, Card & Net Banking • Support: ${BillingManager.SUPPORT_EMAIL}",
+            text = "Direct secure checkout • UPI, Card & Net Banking • Support: ${BillingManager.SUPPORT_EMAIL}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

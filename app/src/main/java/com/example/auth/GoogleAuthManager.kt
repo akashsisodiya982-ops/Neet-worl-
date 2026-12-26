@@ -181,11 +181,20 @@ class GoogleAuthManager {
                     )
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
+                val raw = e.message.orEmpty()
+                Log.w(TAG, "Google Sign-In cancelled or dismissed: $raw", e)
+                val isConfigOrAuthError = raw.contains("28444", ignoreCase = true) ||
+                    raw.contains("developer", ignoreCase = true) ||
+                    raw.contains("reauth", ignoreCase = true) ||
+                    raw.contains("16", ignoreCase = true)
                 _state.value = _state.value.copy(
                     isLoading = false,
                     statusMessage = null,
-                    errorMessage = null,
+                    errorMessage = if (isConfigOrAuthError) {
+                        "Google Sign-In setup error ($raw). Add this Release APK's SHA-1 fingerprint in Firebase Console → Project Settings."
+                    } else {
+                        null
+                    },
                 )
             } catch (e: NoCredentialException) {
                 Log.w(TAG, "No Google account available", e)

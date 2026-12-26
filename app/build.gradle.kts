@@ -16,14 +16,16 @@ android {
     applicationId = "com.aistudio.profneet.kvrtxm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1"
+    versionCode = 3
+    versionName = "1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     val checkoutUrl = (System.getenv("SUBSCRIPTION_CHECKOUT_URL") ?: "").replace("\"", "\\\"")
+    val monthlyCheckoutUrl = (System.getenv("MONTHLY_CHECKOUT_URL") ?: "").replace("\"", "\\\"")
     val verifyUrl = (System.getenv("PAYMENT_VERIFY_URL") ?: "").replace("\"", "\\\"")
     buildConfigField("String", "SUBSCRIPTION_CHECKOUT_URL", "\"$checkoutUrl\"")
+    buildConfigField("String", "MONTHLY_CHECKOUT_URL", "\"$monthlyCheckoutUrl\"")
     buildConfigField("String", "PAYMENT_VERIFY_URL", "\"$verifyUrl\"")
   }
 
@@ -82,6 +84,7 @@ secrets {
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
   ignoreList.add("SUBSCRIPTION_CHECKOUT_URL")
+  ignoreList.add("MONTHLY_CHECKOUT_URL")
   ignoreList.add("PAYMENT_VERIFY_URL")
 }
 

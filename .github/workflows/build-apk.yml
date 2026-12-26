@@ -98,6 +98,7 @@ jobs:
         shell: bash
         env:
           SUBSCRIPTION_CHECKOUT_URL: ${{ secrets.SUBSCRIPTION_CHECKOUT_URL }}
+          MONTHLY_CHECKOUT_URL: ${{ secrets.MONTHLY_CHECKOUT_URL }}
           PAYMENT_VERIFY_URL: ${{ secrets.PAYMENT_VERIFY_URL }}
         run: |
           GRADLE_ARGS=(:app:assembleDebug --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
@@ -248,6 +249,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
           SUBSCRIPTION_CHECKOUT_URL: ${{ secrets.SUBSCRIPTION_CHECKOUT_URL }}
+          MONTHLY_CHECKOUT_URL: ${{ secrets.MONTHLY_CHECKOUT_URL }}
           PAYMENT_VERIFY_URL: ${{ secrets.PAYMENT_VERIFY_URL }}
         run: |
           GRADLE_ARGS=(:app:assembleRelease --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")

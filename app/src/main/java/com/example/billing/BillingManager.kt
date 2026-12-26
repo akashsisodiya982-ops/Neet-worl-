@@ -78,6 +78,10 @@ class BillingManager(context: Context) {
         .takeIf { it.startsWith("https://", ignoreCase = true) }
         .orEmpty()
 
+    private val monthlyCheckoutUrl: String = BuildConfig.MONTHLY_CHECKOUT_URL.trim()
+        .takeIf { it.startsWith("https://", ignoreCase = true) }
+        ?: DEFAULT_MONTHLY_CHECKOUT_URL
+
     private val verifyUrl: String = BuildConfig.PAYMENT_VERIFY_URL.trim()
         .takeIf { it.startsWith("https://", ignoreCase = true) }
         .orEmpty()
@@ -237,15 +241,16 @@ class BillingManager(context: Context) {
     }
 
     fun openCheckout(context: Context) {
-        if (checkoutUrl.isEmpty()) {
+        val isRenewal = _state.value.phase == SubscriptionPhase.RENEWAL_DUE
+        val targetUrl = if (isRenewal) monthlyCheckoutUrl else checkoutUrl
+        if (targetUrl.isEmpty()) {
             _state.value = _state.value.copy(
                 errorMessage = "Payment link is not set yet. Add SUBSCRIPTION_CHECKOUT_URL (Razorpay/Cashfree link) in GitHub Secrets and rebuild the APK."
             )
             return
         }
-        val isRenewal = _state.value.phase == SubscriptionPhase.RENEWAL_DUE
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
@@ -431,6 +436,7 @@ class BillingManager(context: Context) {
         private const val KEY_TRIAL_USED = "trial_already_used"
         private const val DAY_MS = 24L * 60L * 60L * 1000L
 
+        const val DEFAULT_MONTHLY_CHECKOUT_URL = "https://rzp.io/rzp/qnuyJzZG"
         const val WEBSITE_URL = "https://akashsisodiya982-ops.github.io/Neet-worl-/"
         const val SUPPORT_EMAIL = "akashsisodiya982@gmail.com"
     }
