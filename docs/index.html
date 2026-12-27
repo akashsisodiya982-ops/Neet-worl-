@@ -19,7 +19,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", "Kohinoor Devanagari", Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.6;
@@ -27,13 +27,15 @@
     .container {
       max-width: 920px;
       margin: 0 auto;
-      padding: 20px 16px 56px;
+      padding: 16px 16px 56px;
     }
     nav {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 0 20px;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 8px 0 18px;
     }
     .brand {
       display: flex;
@@ -50,10 +52,16 @@
       border-radius: 10px;
       border: 1px solid var(--border);
     }
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 14px;
       flex-wrap: wrap;
     }
     nav a.link {
@@ -63,6 +71,36 @@
       font-weight: 500;
     }
     nav a.link:hover { color: var(--teal); }
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 2px solid #ffe08a;
+      background: linear-gradient(135deg, #f5be4f, #ffd773);
+      color: #0a181f;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 0 0 3px rgba(245, 190, 79, 0.2), 0 6px 18px rgba(245, 190, 79, 0.28);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .lang-toggle:hover {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+    }
+    .lang-toggle:active {
+      transform: translateY(0);
+    }
+    .lang-toggle.is-hindi {
+      background: linear-gradient(135deg, #4ecdc4, #7ee5dd);
+      border-color: #a9f4ee;
+      box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.22), 0 6px 18px rgba(78, 205, 196, 0.28);
+    }
     .hero {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -95,7 +133,7 @@
     h1 {
       margin: 0 0 10px;
       font-size: clamp(26px, 5vw, 38px);
-      line-height: 1.15;
+      line-height: 1.2;
     }
     .lead {
       color: var(--muted);
@@ -218,7 +256,13 @@
       color: var(--text);
       font-size: 14px;
     }
-    .callout li { margin-bottom: 4px; }
+    .callout li { margin-bottom: 5px; }
+    code {
+      background: rgba(255, 255, 255, 0.09);
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.92em;
+    }
     .support-box {
       background: linear-gradient(135deg, #132c37, #10212b);
       border: 1.5px solid rgba(78, 205, 196, 0.55);
@@ -274,62 +318,95 @@
         <img src="./icon.png" alt="Prof. NEET icon" />
         <span>Prof. NEET</span>
       </a>
-      <div class="nav-links">
-        <a class="link" href="#support">Help &amp; Support</a>
-        <a class="link" href="./privacy-policy.html">Privacy Policy</a>
+      <div class="nav-right">
+        <div class="nav-links">
+          <a class="link" href="#support" data-en="Help &amp; Support" data-hi="सहायता एवं सपोर्ट">Help &amp; Support</a>
+          <a class="link" href="./privacy-policy.html" data-en="Privacy Policy" data-hi="गोपनीयता नीति">Privacy Policy</a>
+        </div>
+        <button type="button" id="langToggle" class="lang-toggle" aria-label="Switch website language between English and Hindi">
+          &#127760; हिंदी में देखें
+        </button>
       </div>
     </nav>
 
     <div class="hero">
       <img class="banner" src="./banner.png" alt="Prof. NEET — Physics, Chemistry, Biology" />
       <div class="hero-body">
-        <div class="pill">Official Android APK &bull; v1.4</div>
-        <h1>Master NCERT. Spot Every NEET Trap.</h1>
-        <p class="lead">AI-assisted NEET-UG professor for Physics, Chemistry, and Biology — with English, Hinglish &amp; Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts.</p>
+        <div class="pill" data-en="Official Android APK &bull; v1.4" data-hi="आधिकारिक एंड्रॉइड APK &bull; v1.4">Official Android APK &bull; v1.4</div>
+        <h1 data-en="Master NCERT. Spot Every NEET Trap." data-hi="NCERT पर पूरी पकड़। हर NEET ट्रैप को पहचानें।">Master NCERT. Spot Every NEET Trap.</h1>
+        <p class="lead"
+           data-en="An AI-assisted NEET-UG study companion for Physics, Chemistry, and Biology — featuring clear English, Hinglish, and Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts."
+           data-hi="भौतिक विज्ञान, रसायन विज्ञान और जीव विज्ञान के लिए AI-सहायता प्राप्त NEET-UG अध्ययन साथी — सरल इंग्लिश, हिंग्लिश और हिंदी में व्याख्या, फोटो द्वारा 4-चरणीय डाउट समाधान, NCERT PDF ऑडियो रीडर, मॉक टेस्ट और 10-सेकंड शॉर्टकट के साथ।">An AI-assisted NEET-UG study companion for Physics, Chemistry, and Biology — featuring clear English, Hinglish, and Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts.</p>
         <div class="cta-row">
-          <a class="btn-primary" href="https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk">
+          <a class="btn-primary" href="https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk"
+             data-en="&#11015; Download Android APK"
+             data-hi="&#11015; एंड्रॉइड APK डाउनलोड करें">
             &#11015; Download Android APK
           </a>
-          <a class="btn-secondary" href="./privacy-policy.html">
+          <a class="btn-secondary" href="./privacy-policy.html"
+             data-en="Privacy &amp; Terms"
+             data-hi="गोपनीयता एवं शर्तें">
             Privacy &amp; Terms
           </a>
         </div>
-        <div class="note">Android 7.0+ (API 24+) &bull; Direct download &bull; No ads &bull; Zero account required to install</div>
+        <div class="note"
+             data-en="Android 7.0+ (API 24+) &bull; Direct download &bull; Ad-free experience &bull; Secure Google Sign-In"
+             data-hi="एंड्रॉइड 7.0+ (API 24+) &bull; डायरेक्ट डाउनलोड &bull; विज्ञापन-मुक्त अनुभव &bull; सुरक्षित Google साइन-इन">Android 7.0+ (API 24+) &bull; Direct download &bull; Ad-free experience &bull; Secure Google Sign-In</div>
       </div>
     </div>
 
     <div class="pricing" id="pricing">
-      <div class="pill">Simple All-Access Plan</div>
-      <h2>Every Feature Unlocked</h2>
-      <div class="price-big">&#8377;10 for 10 Days Trial</div>
-      <p style="margin:0 0 10px; color:#b8ccd5;">Full access to AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition &amp; Formula Vault. After 10 days: <strong>&#8377;100 / month</strong> via UPI, Card, or Net Banking.</p>
+      <div class="pill" data-en="Simple All-Access Plan" data-hi="सरल ऑल-एक्सेस प्लान">Simple All-Access Plan</div>
+      <h2 data-en="Every Feature Unlocked" data-hi="सभी फीचर्स अनलॉक">Every Feature Unlocked</h2>
+      <div class="price-big" data-en="&#8377;10 for a 10-Day Trial" data-hi="&#8377;10 में 10 दिन का ट्रायल">&#8377;10 for a 10-Day Trial</div>
+      <p style="margin:0 0 10px; color:#b8ccd5;"
+         data-en="Get full access to the AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition, and Formula Vault. After 10 days, continue for <strong>&#8377;100 / month</strong> via UPI, Card, or Net Banking."
+         data-hi="AI मेंटर, डाउट सॉल्वर, PDF ऑडियो रीडर, मॉक और PYQ टेस्ट, रिवीजन टूलकिट, स्पेस्ड रिपिटीशन और फॉर्मूला वॉल्ट का पूरा एक्सेस पाएं। 10 दिनों के बाद, UPI, कार्ड या नेट बैंकिंग द्वारा <strong>&#8377;100 / माह</strong> में जारी रखें।">Get full access to the AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition, and Formula Vault. After 10 days, continue for <strong>&#8377;100 / month</strong> via UPI, Card, or Net Banking.</p>
       <div class="callout">
-        <div class="callout-title">&#9888;&#65039; Payment Karne Se Pehle Zaroor Padhein (Important)</div>
+        <div class="callout-title"
+             data-en="&#9888;&#65039; Important Instructions Before Making Payment"
+             data-hi="&#9888;&#65039; पेमेंट करने से पहले महत्वपूर्ण निर्देश">&#9888;&#65039; Important Instructions Before Making Payment</div>
         <ol>
-          <li>Payment complete hone ke baad aapki screen par ek box aayega jisme <strong>Payment ID</strong> (jaise <code>pay_...</code>) likhi hogi.</li>
-          <li>Us <strong>Payment ID ko copy</strong> kar lein (aur safe side ke liye screenshot bhi le lein).</li>
-          <li>Wapas <strong>Prof. NEET app</strong> me aayein, verification box (<em>Phone, Email, or Payment ID</em>) me wo <strong>Payment ID paste</strong> karein, aur <strong>Verify Payment</strong> button par click karein &mdash; aapka app turant unlock ho jayega!</li>
+          <li data-en="After completing the payment, a confirmation box will appear displaying your <strong>Payment ID</strong> (for example, <code>pay_...</code>)."
+              data-hi="पेमेंट पूरा होने के बाद आपकी स्क्रीन पर एक बॉक्स दिखाई देगा, जिसमें आपकी <strong>Payment ID</strong> (जैसे <code>pay_...</code>) लिखी होगी।">After completing the payment, a confirmation box will appear displaying your <strong>Payment ID</strong> (for example, <code>pay_...</code>).</li>
+          <li data-en="Please <strong>copy the Payment ID</strong> immediately. We also recommend taking a screenshot for your records."
+              data-hi="कृपया उस <strong>Payment ID को कॉपी</strong> कर लें। सुरक्षा के लिए स्क्रीनशॉट लेना भी उपयोगी रहेगा।">Please <strong>copy the Payment ID</strong> immediately. We also recommend taking a screenshot for your records.</li>
+          <li data-en="Return to the <strong>Prof. NEET app</strong>, paste the Payment ID into the verification field (<em>Phone, Email, or Payment ID</em>), and tap <strong>Verify Payment</strong> to unlock your access right away."
+              data-hi="वापस <strong>Prof. NEET ऐप</strong> में आएं, वेरिफिकेशन बॉक्स (<em>Phone, Email, or Payment ID</em>) में वह Payment ID पेस्ट करें, और अपना एक्सेस तुरंत अनलॉक करने के लिए <strong>Verify Payment</strong> बटन पर क्लिक करें।">Return to the <strong>Prof. NEET app</strong>, paste the Payment ID into the verification field (<em>Phone, Email, or Payment ID</em>), and tap <strong>Verify Payment</strong> to unlock your access right away.</li>
         </ol>
       </div>
-      <p style="margin:12px 0 0; font-size:13px; color:#9eb5c0;">Checkout me wahi Gmail daalein jisse app me Google Sign-In kiya hai. Koi dikkat ho to neeche <a href="#support" style="color:var(--gold);">Help &amp; Support</a> par contact karein.</p>
+      <p style="margin:12px 0 0; font-size:13px; color:#9eb5c0;"
+         data-en="Please enter the same Gmail address at checkout that you use for Google Sign-In inside the app. If you need any assistance, please reach out via <a href='#support' style='color:var(--gold);'>Help &amp; Support</a> below."
+         data-hi="कृपया चेकआउट के समय वही Gmail पता दर्ज करें जिससे आपने ऐप में Google साइन-इन किया है। किसी भी सहायता के लिए कृपया नीचे दिए गए <a href='#support' style='color:var(--gold);'>सहायता एवं सपोर्ट</a> से संपर्क करें।">Please enter the same Gmail address at checkout that you use for Google Sign-In inside the app. If you need any assistance, please reach out via <a href="#support" style="color:var(--gold);">Help &amp; Support</a> below.</p>
     </div>
 
     <div class="support-box" id="support">
-      <div class="pill">Help, Support &amp; Ideas</div>
-      <h2>Koi Problem, Payment Issue ya Naya Idea?</h2>
+      <div class="pill" data-en="Help, Support &amp; Ideas" data-hi="सहायता, सपोर्ट एवं सुझाव">Help, Support &amp; Ideas</div>
+      <h2 data-en="Need Help, Have a Payment Issue, or Want to Share an Idea?" data-hi="कोई समस्या, पेमेंट से जुड़ी दिक्कत, या नया विचार?">Need Help, Have a Payment Issue, or Want to Share an Idea?</h2>
       <ul class="support-list">
-        <li><strong>App me koi gadbad ya problem aa rahi hai?</strong> Uska <strong>screenshot</strong> lekar hamare Support number <strong>+91 88189 07515</strong> par bhej dein &mdash; aapki problem kuchh hi samay me theek kar di jayegi.</li>
-        <li><strong>Payment related issue hai?</strong> (Paise kat gaye ya unlock nahi hua) Screenshot aur apni <strong>Payment ID</strong> ke saath is number par contact karein &mdash; aapki problem turant resolve ki jayegi.</li>
-        <li><strong>Koi extraordinary idea ya naya feature chahiye?</strong> Agar aap Prof. NEET me koi zabardast naya feature ya idea add karwana chahte hain, to bhi is number par contact karke apne ideas share kar sakte hain!</li>
+        <li data-en="<strong>Facing a technical issue in the app?</strong> Please take a <strong>screenshot</strong> of the issue and send it to our support number <strong>+91 88189 07515</strong>. Our team will resolve it as soon as possible."
+            data-hi="<strong>ऐप उपयोग करने में कोई तकनीकी समस्या आ रही है?</strong> कृपया समस्या का <strong>स्क्रीनशॉट</strong> लेकर हमारे सपोर्ट नंबर <strong>+91 88189 07515</strong> पर भेजें। आपकी समस्या शीघ्र ही ठीक कर दी जाएगी।"><strong>Facing a technical issue in the app?</strong> Please take a <strong>screenshot</strong> of the issue and send it to our support number <strong>+91 88189 07515</strong>. Our team will resolve it as soon as possible.</li>
+        <li data-en="<strong>Have a payment-related issue?</strong> If an amount was deducted or your access did not unlock, contact us at the same number with your screenshot and <strong>Payment ID</strong> for quick resolution."
+            data-hi="<strong>पेमेंट से जुड़ी कोई समस्या है?</strong> यदि पैसे कट गए हैं या ऐप अनलॉक नहीं हुआ है, तो स्क्रीनशॉट और अपनी <strong>Payment ID</strong> के साथ इसी नंबर पर संपर्क करें — आपकी समस्या तुरंत हल की जाएगी।"><strong>Have a payment-related issue?</strong> If an amount was deducted or your access did not unlock, contact us at the same number with your screenshot and <strong>Payment ID</strong> for quick resolution.</li>
+        <li data-en="<strong>Have an innovative idea or feature request?</strong> If you would like to suggest a new feature or improvement for Prof. NEET, we welcome your ideas on the same support number."
+            data-hi="<strong>कोई नया या बेहतरीन विचार/फीचर सुझाना चाहते हैं?</strong> यदि आप Prof. NEET में कोई उपयोगी नया फीचर या सुधार जोड़ना चाहते हैं, तो अपने सुझाव इसी सपोर्ट नंबर पर साझा कर सकते हैं।"><strong>Have an innovative idea or feature request?</strong> If you would like to suggest a new feature or improvement for Prof. NEET, we welcome your ideas on the same support number.</li>
       </ul>
       <div class="cta-row">
-        <a class="btn-whatsapp" href="https://wa.me/918818907515?text=Hi%20Prof.%20NEET%20Support%2C%20mujhe%20madad%20chahiye%3A" target="_blank" rel="noopener">
+        <a id="waLink" class="btn-whatsapp"
+           href="https://wa.me/918818907515?text=Hello%20Prof.%20NEET%20Support%2C%20I%20need%20assistance%20with%3A"
+           target="_blank" rel="noopener"
+           data-en="&#128172; WhatsApp Support (+91 88189 07515)"
+           data-hi="&#128172; व्हाट्सएप सपोर्ट (+91 88189 07515)">
           &#128172; WhatsApp Support (+91 88189 07515)
         </a>
-        <a class="btn-secondary" href="tel:+918818907515">
-          &#128222; Call Now
+        <a class="btn-secondary" href="tel:+918818907515"
+           data-en="&#128222; Call Support"
+           data-hi="&#128222; कॉल करें">
+          &#128222; Call Support
         </a>
-        <a class="btn-secondary" href="mailto:akashsisodiya982@gmail.com">
+        <a class="btn-secondary" href="mailto:akashsisodiya982@gmail.com"
+           data-en="&#9993;&#65039; Email Support"
+           data-hi="&#9993;&#65039; ईमेल सपोर्ट">
           &#9993;&#65039; Email Support
         </a>
       </div>
@@ -337,45 +414,117 @@
 
     <div class="grid">
       <div class="card">
-        <h3>AI Mentor Chat</h3>
-        <p>Ask any Physics, Chemistry, or Biology concept in English, Hinglish, or Hindi with NCERT-anchored depth and examiner trap warnings.</p>
+        <h3 data-en="AI Mentor Chat" data-hi="AI मेंटर चैट">AI Mentor Chat</h3>
+        <p data-en="Ask any Physics, Chemistry, or Biology concept in English, Hinglish, or Hindi with NCERT-focused explanations and examiner trap alerts."
+           data-hi="भौतिक विज्ञान, रसायन विज्ञान या जीव विज्ञान का कोई भी कॉन्सेप्ट इंग्लिश, हिंग्लिश या हिंदी में पूछें — NCERT आधारित स्पष्टता और एग्ज़ामिनर ट्रैप अलर्ट के साथ।">Ask any Physics, Chemistry, or Biology concept in English, Hinglish, or Hindi with NCERT-focused explanations and examiner trap alerts.</p>
       </div>
       <div class="card">
-        <h3>4-Part Doubt Solver</h3>
-        <p>Attach a question photo or type your doubt to get (a) Core Concept, (b) Step-by-Step Solution, (c) Why others are wrong, and (d) 10-sec Shortcut.</p>
+        <h3 data-en="4-Part Doubt Solver" data-hi="4-चरणीय डाउट सॉल्वर">4-Part Doubt Solver</h3>
+        <p data-en="Upload a question photo or type your doubt to receive: (a) Core Concept, (b) Step-by-Step Solution, (c) Why Other Options Are Wrong, and (d) a 10-Second Shortcut."
+           data-hi="प्रश्न की फोटो जोड़ें या अपना डाउट लिखें और पाएं: (a) मुख्य कॉन्सेप्ट, (b) चरण-दर-चरण हल, (c) बाकी विकल्प क्यों गलत हैं, और (d) 10-सेकंड शॉर्टकट।">Upload a question photo or type your doubt to receive: (a) Core Concept, (b) Step-by-Step Solution, (c) Why Other Options Are Wrong, and (d) a 10-Second Shortcut.</p>
       </div>
       <div class="card">
-        <h3>PDF Audio Reader</h3>
-        <p>Open your own study PDFs, read line-by-line with voice narration, live translation, and instant cross-questioning anytime.</p>
+        <h3 data-en="PDF Audio Reader" data-hi="PDF ऑडियो रीडर">PDF Audio Reader</h3>
+        <p data-en="Open your own study PDFs and listen line by line with voice narration, live translation, and instant follow-up questioning."
+           data-hi="अपनी अध्ययन PDF फाइलें खोलें और वॉइस नरेशन, लाइव अनुवाद और तुरंत क्रॉस-क्वेश्चनिंग के साथ लाइन-दर-लाइन पढ़ाई करें।">Open your own study PDFs and listen line by line with voice narration, live translation, and instant follow-up questioning.</p>
       </div>
       <div class="card">
-        <h3>Mocks, PYQs &amp; Traps</h3>
-        <p>Practice MCQ, Assertion-Reason, Statement questions, timed +4/&minus;1 mock tests, numerical coaching, and diagram labeling quizzes.</p>
+        <h3 data-en="Mocks, PYQs &amp; Traps" data-hi="मॉक टेस्ट, PYQ और ट्रैप">Mocks, PYQs &amp; Traps</h3>
+        <p data-en="Practice MCQs, Assertion-Reason, and Statement questions, along with timed +4/&minus;1 mock tests, numerical coaching, and diagram labeling quizzes."
+           data-hi="MCQ, असर्शन-रीज़न और स्टेटमेंट प्रश्नों का अभ्यास करें, साथ ही टाइमर आधारित +4/&minus;1 मॉक टेस्ट, न्यूमेरिकल कोचिंग और डायग्राम लेबलिंग क्विज़।">Practice MCQs, Assertion-Reason, and Statement questions, along with timed +4/&minus;1 mock tests, numerical coaching, and diagram labeling quizzes.</p>
       </div>
       <div class="card">
-        <h3>Revision Toolkit</h3>
-        <p>Instant flowcharts, mnemonics, cheat sheets, audio recaps, and a scientific 1-3-7-21 day spaced repetition deck.</p>
+        <h3 data-en="Revision Toolkit" data-hi="रिवीजन टूलकिट">Revision Toolkit</h3>
+        <p data-en="Access structured flowcharts, mnemonics, cheat sheets, audio recaps, and a scientific 1-3-7-21 day spaced repetition deck."
+           data-hi="तुरंत फ्लोचार्ट, निमोनिक्स, चीट शीट, ऑडियो रीकैप और वैज्ञानिक 1-3-7-21 दिन की स्पेस्ड रिपिटीशन प्रणाली का लाभ उठाएं।">Access structured flowcharts, mnemonics, cheat sheets, audio recaps, and a scientific 1-3-7-21 day spaced repetition deck.</p>
       </div>
       <div class="card">
-        <h3>Minimal Permissions</h3>
-        <p>Only INTERNET permission is requested. Uses Android's zero-permission Photo &amp; PDF pickers — no contacts, location, or ads.</p>
+        <h3 data-en="Minimal Permissions" data-hi="न्यूनतम अनुमतियाँ">Minimal Permissions</h3>
+        <p data-en="Only the INTERNET permission is required. Photos and PDFs use Android's privacy-safe system pickers — with no ads or access to contacts or location."
+           data-hi="केवल INTERNET अनुमति की आवश्यकता है। फोटो और PDF के लिए एंड्रॉइड के सुरक्षित सिस्टम पिकर का उपयोग होता है — कोई विज्ञापन, कॉन्टैक्ट या लोकेशन एक्सेस नहीं।">Only the INTERNET permission is required. Photos and PDFs use Android's privacy-safe system pickers — with no ads or access to contacts or location.</p>
       </div>
     </div>
 
     <div class="steps">
-      <h2>How to Install Prof. NEET APK</h2>
+      <h2 data-en="How to Install Prof. NEET APK" data-hi="Prof. NEET APK कैसे इंस्टॉल करें">How to Install Prof. NEET APK</h2>
       <ol>
-        <li>Tap <strong>Download Android APK</strong> above and download the latest <code>Prof-NEET.apk</code> file.</li>
-        <li>Open the downloaded file from your Notifications or File Manager.</li>
-        <li>If Android asks, allow <strong>Install unknown apps</strong> for your browser/file manager, then tap <strong>Install</strong>.</li>
-        <li>Open <strong>Prof. NEET</strong>, start your <strong>&#8377;10 / 10-day trial</strong>, and begin preparing.</li>
+        <li data-en="Tap <strong>Download Android APK</strong> above to download the latest <code>Prof-NEET.apk</code> file."
+            data-hi="नवीनतम <code>Prof-NEET.apk</code> फ़ाइल डाउनलोड करने के लिए ऊपर <strong>एंड्रॉइड APK डाउनलोड करें</strong> पर क्लिक करें।">Tap <strong>Download Android APK</strong> above to download the latest <code>Prof-NEET.apk</code> file.</li>
+        <li data-en="Open the downloaded file from your Notifications panel or File Manager."
+            data-hi="डाउनलोड की गई फ़ाइल को अपने नोटिफिकेशन पैनल या फ़ाइल मैनेजर से खोलें।">Open the downloaded file from your Notifications panel or File Manager.</li>
+        <li data-en="If prompted by Android, enable <strong>Install unknown apps</strong> for your browser or file manager, then tap <strong>Install</strong>."
+            data-hi="यदि एंड्रॉइड पूछे, तो अपने ब्राउज़र या फ़ाइल मैनेजर के लिए <strong>Install unknown apps</strong> की अनुमति दें, फिर <strong>Install</strong> पर क्लिक करें।">If prompted by Android, enable <strong>Install unknown apps</strong> for your browser or file manager, then tap <strong>Install</strong>.</li>
+        <li data-en="Open <strong>Prof. NEET</strong>, sign in with Google, start your <strong>&#8377;10 / 10-day trial</strong>, and begin your preparation."
+            data-hi="<strong>Prof. NEET</strong> खोलें, Google से साइन-इन करें, अपना <strong>&#8377;10 / 10-दिन का ट्रायल</strong> शुरू करें, और अपनी तैयारी आरंभ करें।">Open <strong>Prof. NEET</strong>, sign in with Google, start your <strong>&#8377;10 / 10-day trial</strong>, and begin your preparation.</li>
       </ol>
     </div>
 
     <footer>
-      <div>&copy; 2026 Prof. NEET &bull; <a href="#support">Help &amp; Support (+91 88189 07515)</a> &bull; <a href="./privacy-policy.html">Privacy Policy</a> &bull; <a href="./terms-and-refunds.html">Terms &amp; Refunds</a> &bull; <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a></div>
-      <div class="disclaimer">Digital subscription app (no physical shipping). Prof. NEET is an independent educational study companion and is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT.</div>
+      <div data-en="&copy; 2026 Prof. NEET &bull; <a href='#support'>Help &amp; Support (+91 88189 07515)</a> &bull; <a href='./privacy-policy.html'>Privacy Policy</a> &bull; <a href='./terms-and-refunds.html'>Terms &amp; Refunds</a> &bull; <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a>"
+           data-hi="&copy; 2026 Prof. NEET &bull; <a href='#support'>सहायता एवं सपोर्ट (+91 88189 07515)</a> &bull; <a href='./privacy-policy.html'>गोपनीयता नीति</a> &bull; <a href='./terms-and-refunds.html'>नियम एवं रिफंड</a> &bull; <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a>">&copy; 2026 Prof. NEET &bull; <a href="#support">Help &amp; Support (+91 88189 07515)</a> &bull; <a href="./privacy-policy.html">Privacy Policy</a> &bull; <a href="./terms-and-refunds.html">Terms &amp; Refunds</a> &bull; <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a></div>
+      <div class="disclaimer"
+           data-en="Digital subscription app (no physical shipping). Prof. NEET is an independent educational study companion and is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT."
+           data-hi="डिजिटल सब्सक्रिप्शन ऐप (कोई भौतिक शिपिंग नहीं)। Prof. NEET एक स्वतंत्र शैक्षिक अध्ययन साथी है और इसका NTA, NMC या NCERT से कोई आधिकारिक संबंध या संबद्धता नहीं है।">Digital subscription app (no physical shipping). Prof. NEET is an independent educational study companion and is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT.</div>
     </footer>
   </div>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = "prof_neet_lang";
+      var toggleBtn = document.getElementById("langToggle");
+      var waLink = document.getElementById("waLink");
+      var titles = {
+        en: "Prof. NEET — Download Official Android APK",
+        hi: "Prof. NEET — आधिकारिक एंड्रॉइड APK डाउनलोड करें"
+      };
+      var waMessages = {
+        en: "https://wa.me/918818907515?text=Hello%20Prof.%20NEET%20Support%2C%20I%20need%20assistance%20with%3A",
+        hi: "https://wa.me/918818907515?text=Namaste%20Prof.%20NEET%20Support%2C%20mujhe%20madad%20chahiye%3A"
+      };
+
+      function applyLanguage(lang) {
+        var isHindi = lang === "hi";
+        document.documentElement.lang = isHindi ? "hi" : "en";
+        document.title = isHindi ? titles.hi : titles.en;
+
+        var nodes = document.querySelectorAll("[data-en][data-hi]");
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          el.innerHTML = isHindi ? el.getAttribute("data-hi") : el.getAttribute("data-en");
+        }
+
+        if (waLink) {
+          waLink.setAttribute("href", isHindi ? waMessages.hi : waMessages.en);
+        }
+
+        if (toggleBtn) {
+          if (isHindi) {
+            toggleBtn.innerHTML = "&#127760; View in English";
+            toggleBtn.classList.add("is-hindi");
+          } else {
+            toggleBtn.innerHTML = "&#127760; हिंदी में देखें";
+            toggleBtn.classList.remove("is-hindi");
+          }
+        }
+      }
+
+      var saved = "en";
+      try {
+        var stored = localStorage.getItem(STORAGE_KEY);
+        if (stored === "hi" || stored === "en") saved = stored;
+      } catch (e) {}
+
+      applyLanguage(saved);
+
+      if (toggleBtn) {
+        toggleBtn.addEventListener("click", function () {
+          var current = document.documentElement.lang === "hi" ? "hi" : "en";
+          var next = current === "hi" ? "en" : "hi";
+          try { localStorage.setItem(STORAGE_KEY, next); } catch (e) {}
+          applyLanguage(next);
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

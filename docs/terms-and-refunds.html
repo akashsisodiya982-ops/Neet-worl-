@@ -17,15 +17,47 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", "Kohinoor Devanagari", Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.65;
-      padding: 24px 16px 56px;
+      padding: 20px 16px 56px;
     }
     .wrap { max-width: 780px; margin: 0 auto; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 2px solid #ffe08a;
+      background: linear-gradient(135deg, #f5be4f, #ffd773);
+      color: #0a181f;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 0 0 3px rgba(245, 190, 79, 0.2), 0 6px 18px rgba(245, 190, 79, 0.28);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .lang-toggle:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .lang-toggle.is-hindi {
+      background: linear-gradient(135deg, #4ecdc4, #7ee5dd);
+      border-color: #a9f4ee;
+      box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.22), 0 6px 18px rgba(78, 205, 196, 0.28);
+    }
     header {
-      padding: 24px 0 18px;
+      padding: 12px 0 18px;
       border-bottom: 1px solid var(--border);
       margin-bottom: 24px;
     }
@@ -52,65 +84,127 @@
     ul { margin: 6px 0 0; padding-left: 20px; }
     a { color: var(--gold); text-decoration: none; }
     a:hover { text-decoration: underline; }
+    code {
+      background: rgba(255, 255, 255, 0.09);
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.92em;
+    }
     footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 28px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <div style="margin-bottom:10px;"><a href="./index.html">&larr; Back to Prof. NEET Download</a></div>
-      <div class="badge">Terms &amp; Policies</div>
-      <h1>Terms, Refunds &amp; Cancellation Policy</h1>
-      <p class="meta">Prof. NEET (<code>com.aistudio.profneet.kvrtxm</code>) &bull; Effective Date: December 24, 2026</p>
+      <div class="topbar">
+        <a href="./index.html" data-en="&larr; Back to Prof. NEET Download" data-hi="&larr; Prof. NEET डाउनलोड पेज पर वापस जाएं">&larr; Back to Prof. NEET Download</a>
+        <button type="button" id="langToggle" class="lang-toggle" aria-label="Switch page language between English and Hindi">&#127760; हिंदी में देखें</button>
+      </div>
+      <div class="badge" data-en="Terms &amp; Policies" data-hi="नियम एवं नीतियाँ">Terms &amp; Policies</div>
+      <h1 data-en="Terms, Refunds &amp; Cancellation Policy" data-hi="नियम, रिफंड एवं रद्दीकरण नीति">Terms, Refunds &amp; Cancellation Policy</h1>
+      <p class="meta" data-en="Prof. NEET (<code>com.aistudio.profneet.kvrtxm</code>) &bull; Effective Date: December 24, 2026" data-hi="Prof. NEET (<code>com.aistudio.profneet.kvrtxm</code>) &bull; प्रभावी तिथि: 24 दिसंबर 2026">Prof. NEET (<code>com.aistudio.profneet.kvrtxm</code>) &bull; Effective Date: December 24, 2026</p>
     </header>
 
     <section id="terms">
-      <h2>1. Terms &amp; Conditions</h2>
-      <p><strong>Prof. NEET</strong> is an independent AI-assisted educational Android app for NEET-UG aspirants. By installing the app or purchasing a subscription, you agree to use it strictly for personal educational study purposes.</p>
+      <h2 data-en="1. Terms &amp; Conditions" data-hi="1. नियम एवं शर्तें">1. Terms &amp; Conditions</h2>
+      <p data-en="<strong>Prof. NEET</strong> is an independent AI-assisted educational Android app for NEET-UG aspirants. By installing the app or purchasing a subscription, you agree to use it strictly for personal educational study purposes."
+         data-hi="<strong>Prof. NEET</strong> NEET-UG अभ्यर्थियों के लिए एक स्वतंत्र AI-सहायता प्राप्त शैक्षिक एंड्रॉइड ऐप है। ऐप इंस्टॉल करके या सब्सक्रिप्शन खरीदकर आप इसका उपयोग केवल व्यक्तिगत शैक्षिक अध्ययन के लिए करने हेतु सहमत होते हैं।"><strong>Prof. NEET</strong> is an independent AI-assisted educational Android app for NEET-UG aspirants. By installing the app or purchasing a subscription, you agree to use it strictly for personal educational study purposes.</p>
       <ul>
-        <li>Prof. NEET is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT.</li>
-        <li>Account access requires verifying your mobile number via SMS OTP.</li>
-        <li>Misuse, abuse, redistribution of the modified APK, or automated scraping of the service is prohibited.</li>
+        <li data-en="Prof. NEET is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT."
+            data-hi="Prof. NEET का NTA, NMC या NCERT से कोई आधिकारिक संबंध, समर्थन या संबद्धता नहीं है।">Prof. NEET is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT.</li>
+        <li data-en="Account access requires signing in with your Google account."
+            data-hi="अकाउंट एक्सेस के लिए आपके Google खाते से साइन-इन करना आवश्यक है।">Account access requires signing in with your Google account.</li>
+        <li data-en="Misuse, abuse, redistribution of a modified APK, or automated scraping of the service is prohibited."
+            data-hi="सेवा का दुरुपयोग, संशोधित APK का वितरण, या स्वचालित स्क्रैपिंग प्रतिबंधित है।">Misuse, abuse, redistribution of a modified APK, or automated scraping of the service is prohibited.</li>
       </ul>
     </section>
 
     <section id="pricing">
-      <h2>2. Subscription Pricing</h2>
+      <h2 data-en="2. Subscription Pricing" data-hi="2. सब्सक्रिप्शन शुल्क">2. Subscription Pricing</h2>
       <ul>
-        <li><strong>Introductory Trial:</strong> ₹10 (INR) for 10 days of full all-access use (all features included).</li>
-        <li><strong>Monthly Plan:</strong> ₹100 (INR) per month after the 10-day trial period ends.</li>
-        <li>All prices are in Indian Rupees (INR) and payable securely via Razorpay (UPI AutoPay, Card, or Net Banking).</li>
+        <li data-en="<strong>Introductory Trial:</strong> ₹10 (INR) for 10 days of full all-access use (all features included)."
+            data-hi="<strong>प्रारंभिक ट्रायल:</strong> 10 दिनों के पूर्ण ऑल-एक्सेस उपयोग के लिए ₹10 (सभी फीचर्स शामिल)।"><strong>Introductory Trial:</strong> ₹10 (INR) for 10 days of full all-access use (all features included).</li>
+        <li data-en="<strong>Monthly Plan:</strong> ₹100 (INR) per month after the 10-day trial period ends."
+            data-hi="<strong>मासिक प्लान:</strong> 10-दिन का ट्रायल समाप्त होने के बाद ₹100 प्रति माह।"><strong>Monthly Plan:</strong> ₹100 (INR) per month after the 10-day trial period ends.</li>
+        <li data-en="All prices are in Indian Rupees (INR) and payable securely via Razorpay (UPI, Card, or Net Banking)."
+            data-hi="सभी कीमतें भारतीय रुपये (INR) में हैं और Razorpay (UPI, कार्ड या नेट बैंकिंग) के माध्यम से सुरक्षित रूप से देय हैं।">All prices are in Indian Rupees (INR) and payable securely via Razorpay (UPI, Card, or Net Banking).</li>
       </ul>
     </section>
 
     <section id="delivery">
-      <h2>3. Digital Delivery / Shipping Policy</h2>
-      <p>Prof. NEET is a 100% digital software subscription — <strong>no physical goods are shipped</strong>. Upon successful payment verification, Pro access is activated immediately inside the Android app using your verified mobile number, email, or Razorpay payment ID (typically within seconds to 2 minutes).</p>
+      <h2 data-en="3. Digital Delivery / Shipping Policy" data-hi="3. डिजिटल डिलीवरी / शिपिंग नीति">3. Digital Delivery / Shipping Policy</h2>
+      <p data-en="Prof. NEET is a 100% digital software subscription — <strong>no physical goods are shipped</strong>. Upon successful payment verification, full access is activated immediately inside the Android app using your registered Google email, phone number, or Razorpay Payment ID (<code>pay_...</code>), typically within seconds to 2 minutes."
+         data-hi="Prof. NEET एक 100% डिजिटल सॉफ्टवेयर सब्सक्रिप्शन है — <strong>कोई भौतिक वस्तु शिप नहीं की जाती</strong>। सफल पेमेंट वेरिफिकेशन के बाद, आपके पंजीकृत Google ईमेल, फ़ोन नंबर या Razorpay Payment ID (<code>pay_...</code>) द्वारा ऐप में एक्सेस तुरंत (सामान्यतः कुछ सेकंड से 2 मिनट के भीतर) सक्रिय हो जाता है।">Prof. NEET is a 100% digital software subscription — <strong>no physical goods are shipped</strong>. Upon successful payment verification, full access is activated immediately inside the Android app using your registered Google email, phone number, or Razorpay Payment ID (<code>pay_...</code>), typically within seconds to 2 minutes.</p>
     </section>
 
     <section id="cancellation">
-      <h2>4. Cancellation Policy</h2>
-      <p>You may cancel your recurring monthly subscription at any time through your UPI app's AutoPay mandate settings or by emailing <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a> from your registered email / mentioning your registered mobile number. After cancellation, you will continue to retain access until the end of your already-paid billing period, and no further renewals will be charged.</p>
+      <h2 data-en="4. Cancellation Policy" data-hi="4. रद्दीकरण (Cancellation) नीति">4. Cancellation Policy</h2>
+      <p data-en="Since renewals are paid manually using the monthly payment link, you are never charged unexpectedly. You may stop renewing at any time, and you will retain access until the end of your already-paid period. For assistance, email <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a> or WhatsApp <a href='tel:+918818907515'>+91 88189 07515</a>."
+         data-hi="चूंकि मासिक रिन्यूअल अलग पेमेंट लिंक से मैनुअल रूप से होता है, इसलिए आपसे बिना अनुमति कोई अतिरिक्त शुल्क नहीं काटा जाता। आप किसी भी समय प्लान जारी न रखने का निर्णय ले सकते हैं और भुगतान की गई अवधि समाप्त होने तक आपका एक्सेस बना रहेगा। सहायता के लिए <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a> या व्हाट्सएप <a href='tel:+918818907515'>+91 88189 07515</a> पर संपर्क करें।">Since renewals are paid manually using the monthly payment link, you are never charged unexpectedly. You may stop renewing at any time, and you will retain access until the end of your already-paid period. For assistance, email <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a> or WhatsApp <a href="tel:+918818907515">+91 88189 07515</a>.</p>
     </section>
 
     <section id="refunds">
-      <h2>5. Refund Policy</h2>
+      <h2 data-en="5. Refund Policy" data-hi="5. रिफंड नीति">5. Refund Policy</h2>
       <ul>
-        <li>If a payment is debited twice (duplicate transaction) or access is not activated due to a verified technical error, a <strong>100% refund</strong> will be issued to the original payment method within <strong>5–7 business days</strong>.</li>
-        <li>The ₹10 introductory trial is designed so you can fully test all features before paying ₹100/month. Completed trial/monthly periods that have already been delivered are generally non-refundable, except in cases of billing errors or unauthorized charges.</li>
-        <li>To request a refund or billing support, email <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a> with your registered mobile number and Razorpay Payment ID (<code>pay_...</code>).</li>
+        <li data-en="If a payment is debited twice (duplicate transaction) or access is not activated due to a verified technical error, a <strong>100% refund</strong> will be issued to the original payment method within <strong>5–7 business days</strong>."
+            data-hi="यदि पेमेंट दो बार कट जाता है (डुप्लिकेट ट्रांज़ैक्शन) या किसी सत्यापित तकनीकी त्रुटि के कारण एक्सेस सक्रिय नहीं होता है, तो <strong>5–7 कार्यदिवसों</strong> में मूल भुगतान माध्यम पर <strong>100% रिफंड</strong> किया जाएगा।">If a payment is debited twice (duplicate transaction) or access is not activated due to a verified technical error, a <strong>100% refund</strong> will be issued to the original payment method within <strong>5–7 business days</strong>.</li>
+        <li data-en="The ₹10 introductory trial is designed so you can fully evaluate all features before paying ₹100/month. Completed trial or monthly periods that have already been delivered are generally non-refundable, except in cases of billing errors or unauthorized charges."
+            data-hi="₹10 का प्रारंभिक ट्रायल इसलिए है ताकि आप ₹100/माह भुगतान करने से पहले सभी फीचर्स को पूरी तरह परख सकें। पहले से उपयोग की गई ट्रायल या मासिक अवधि सामान्यतः नॉन-रिफंडेबल होती है, सिवाय बिलिंग त्रुटि या अनधिकृत शुल्क के मामलों के।">The ₹10 introductory trial is designed so you can fully evaluate all features before paying ₹100/month. Completed trial or monthly periods that have already been delivered are generally non-refundable, except in cases of billing errors or unauthorized charges.</li>
+        <li data-en="To request a refund or billing support, contact <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a> or WhatsApp <strong>+91 88189 07515</strong> with your registered email and Razorpay Payment ID (<code>pay_...</code>)."
+            data-hi="रिफंड या बिलिंग सहायता के लिए अपने पंजीकृत ईमेल और Razorpay Payment ID (<code>pay_...</code>) के साथ <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a> या व्हाट्सएप <strong>+91 88189 07515</strong> पर संपर्क करें।">To request a refund or billing support, contact <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a> or WhatsApp <strong>+91 88189 07515</strong> with your registered email and Razorpay Payment ID (<code>pay_...</code>).</li>
       </ul>
     </section>
 
     <section id="contact">
-      <h2>6. Contact Us</h2>
-      <p>For support, billing queries, cancellation, or refund requests:</p>
-      <p>Email: <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a><br />Response time: Within 24–48 hours (business days).</p>
+      <h2 data-en="6. Contact Us" data-hi="6. संपर्क करें">6. Contact Us</h2>
+      <p data-en="For support, billing queries, cancellation, or refund requests:"
+         data-hi="सपोर्ट, बिलिंग संबंधी प्रश्नों, रद्दीकरण या रिफंड अनुरोधों के लिए:">For support, billing queries, cancellation, or refund requests:</p>
+      <p data-en="WhatsApp / Call: <a href='tel:+918818907515'>+91 88189 07515</a><br />Email: <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a><br />Response time: Within 24–48 hours (business days)."
+         data-hi="व्हाट्सएप / कॉल: <a href='tel:+918818907515'>+91 88189 07515</a><br />ईमेल: <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a><br />उत्तर का समय: 24–48 घंटे के भीतर (कार्यदिवस)।">WhatsApp / Call: <a href="tel:+918818907515">+91 88189 07515</a><br />Email: <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a><br />Response time: Within 24–48 hours (business days).</p>
     </section>
 
-    <footer>
+    <footer data-en="&copy; 2026 Prof. NEET &bull; <a href='./privacy-policy.html'>Privacy Policy</a> &bull; <a href='./index.html'>Home</a>"
+            data-hi="&copy; 2026 Prof. NEET &bull; <a href='./privacy-policy.html'>गोपनीयता नीति</a> &bull; <a href='./index.html'>होम</a>">
       &copy; 2026 Prof. NEET &bull; <a href="./privacy-policy.html">Privacy Policy</a> &bull; <a href="./index.html">Home</a>
     </footer>
   </div>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = "prof_neet_lang";
+      var toggleBtn = document.getElementById("langToggle");
+      var titles = { en: "Terms, Refunds & Cancellation Policy — Prof. NEET", hi: "नियम, रिफंड एवं रद्दीकरण नीति — Prof. NEET" };
+
+      function applyLanguage(lang) {
+        var isHindi = lang === "hi";
+        document.documentElement.lang = isHindi ? "hi" : "en";
+        document.title = isHindi ? titles.hi : titles.en;
+        var nodes = document.querySelectorAll("[data-en][data-hi]");
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          el.innerHTML = isHindi ? el.getAttribute("data-hi") : el.getAttribute("data-en");
+        }
+        if (toggleBtn) {
+          toggleBtn.innerHTML = isHindi ? "&#127760; View in English" : "&#127760; हिंदी में देखें";
+          toggleBtn.classList.toggle("is-hindi", isHindi);
+        }
+      }
+
+      var saved = "en";
+      try {
+        var stored = localStorage.getItem(STORAGE_KEY);
+        if (stored === "hi" || stored === "en") saved = stored;
+      } catch (e) {}
+      applyLanguage(saved);
+
+      if (toggleBtn) {
+        toggleBtn.addEventListener("click", function () {
+          var next = document.documentElement.lang === "hi" ? "en" : "hi";
+          try { localStorage.setItem(STORAGE_KEY, next); } catch (e) {}
+          applyLanguage(next);
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

@@ -17,18 +17,50 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", "Kohinoor Devanagari", Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.65;
-      padding: 24px 16px 56px;
+      padding: 20px 16px 56px;
     }
     .wrap {
       max-width: 780px;
       margin: 0 auto;
     }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 2px solid #ffe08a;
+      background: linear-gradient(135deg, #f5be4f, #ffd773);
+      color: #0a181f;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 0 0 3px rgba(245, 190, 79, 0.2), 0 6px 18px rgba(245, 190, 79, 0.28);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .lang-toggle:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .lang-toggle.is-hindi {
+      background: linear-gradient(135deg, #4ecdc4, #7ee5dd);
+      border-color: #a9f4ee;
+      box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.22), 0 6px 18px rgba(78, 205, 196, 0.28);
+    }
     header {
-      padding: 24px 0 18px;
+      padding: 12px 0 18px;
       border-bottom: 1px solid var(--border);
       margin-bottom: 24px;
     }
@@ -77,6 +109,12 @@
       text-decoration: none;
     }
     a:hover { text-decoration: underline; }
+    code {
+      background: rgba(255, 255, 255, 0.09);
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.92em;
+    }
     footer {
       text-align: center;
       color: var(--muted);
@@ -88,76 +126,139 @@
 <body>
   <div class="wrap">
     <header>
-      <div style="margin-bottom:10px;"><a href="./index.html">&larr; Back to Prof. NEET Download</a></div>
-      <div class="badge">Official Website APK &bull; Privacy Policy</div>
-      <h1>Privacy Policy for Prof. NEET</h1>
-      <p class="meta">Package: <code>com.aistudio.profneet.kvrtxm</code> &bull; Effective Date: December 24, 2026</p>
+      <div class="topbar">
+        <a href="./index.html" data-en="&larr; Back to Prof. NEET Download" data-hi="&larr; Prof. NEET डाउनलोड पेज पर वापस जाएं">&larr; Back to Prof. NEET Download</a>
+        <button type="button" id="langToggle" class="lang-toggle" aria-label="Switch page language between English and Hindi">&#127760; हिंदी में देखें</button>
+      </div>
+      <div class="badge" data-en="Official Website APK &bull; Privacy Policy" data-hi="आधिकारिक वेबसाइट APK &bull; गोपनीयता नीति">Official Website APK &bull; Privacy Policy</div>
+      <h1 data-en="Privacy Policy for Prof. NEET" data-hi="Prof. NEET के लिए गोपनीयता नीति">Privacy Policy for Prof. NEET</h1>
+      <p class="meta" data-en="Package: <code>com.aistudio.profneet.kvrtxm</code> &bull; Effective Date: December 24, 2026" data-hi="पैकेज: <code>com.aistudio.profneet.kvrtxm</code> &bull; प्रभावी तिथि: 24 दिसंबर 2026">Package: <code>com.aistudio.profneet.kvrtxm</code> &bull; Effective Date: December 24, 2026</p>
     </header>
 
     <section>
-      <h2>1. Overview</h2>
-      <p><strong>Prof. NEET</strong> ("the App") is an AI-assisted educational study companion for NEET-UG preparation across Physics, Chemistry, and Biology. We respect your privacy and collect only the minimum information required to provide core study features.</p>
+      <h2 data-en="1. Overview" data-hi="1. परिचय">1. Overview</h2>
+      <p data-en="<strong>Prof. NEET</strong> (&quot;the App&quot;) is an AI-assisted educational study companion for NEET-UG preparation across Physics, Chemistry, and Biology. We respect your privacy and collect only the minimum information required to provide core study features."
+         data-hi="<strong>Prof. NEET</strong> (&quot;ऐप&quot;) भौतिक विज्ञान, रसायन विज्ञान और जीव विज्ञान में NEET-UG की तैयारी के लिए एक AI-सहायता प्राप्त शैक्षिक साथी है। हम आपकी गोपनीयता का सम्मान करते हैं और केवल मुख्य अध्ययन सुविधाओं के लिए आवश्यक न्यूनतम जानकारी ही एकत्र करते हैं।"><strong>Prof. NEET</strong> ("the App") is an AI-assisted educational study companion for NEET-UG preparation across Physics, Chemistry, and Biology. We respect your privacy and collect only the minimum information required to provide core study features.</p>
     </section>
 
     <section>
-      <h2>2. Data Stored Locally on Your Device</h2>
-      <p>Your study records are stored locally on your device using Android SharedPreferences (mobile OTP sign-in is used solely to link your trial and subscription):</p>
+      <h2 data-en="2. Data Stored Locally on Your Device" data-hi="2. आपके डिवाइस पर स्थानीय रूप से सहेजा गया डेटा">2. Data Stored Locally on Your Device</h2>
+      <p data-en="Your study records are stored locally on your device using Android SharedPreferences (Google Sign-In is used solely to link your trial and subscription):"
+         data-hi="आपके अध्ययन रिकॉर्ड आपके डिवाइस पर Android SharedPreferences में सुरक्षित रूप से सहेजे जाते हैं (Google साइन-इन का उपयोग केवल आपके ट्रायल और सब्सक्रिप्शन को जोड़ने के लिए किया जाता है):">Your study records are stored locally on your device using Android SharedPreferences (Google Sign-In is used solely to link your trial and subscription):</p>
       <ul>
-        <li>Study chat sessions, saved notes, revision bookmarks, and spaced repetition progress.</li>
-        <li>Practice drill attempts, mock test summaries, target exam year, and daily mission streaks.</li>
-        <li>Preferred teaching language (English / Hinglish) and voice reader settings.</li>
-        <li>User-selected PDF document URI references opened through Android's system file picker.</li>
+        <li data-en="Study chat sessions, saved notes, revision bookmarks, and spaced repetition progress."
+            data-hi="अध्ययन चैट सत्र, सहेजे गए नोट्स, रिवीजन बुकमार्क और स्पेस्ड रिपिटीशन प्रगति।">Study chat sessions, saved notes, revision bookmarks, and spaced repetition progress.</li>
+        <li data-en="Practice drill attempts, mock test summaries, target exam year, and daily mission streaks."
+            data-hi="प्रैक्टिस ड्रिल प्रयास, मॉक टेस्ट सारांश, लक्षित परीक्षा वर्ष और दैनिक अध्ययन स्ट्रीक।">Practice drill attempts, mock test summaries, target exam year, and daily mission streaks.</li>
+        <li data-en="Preferred teaching language (English / Hinglish / Hindi) and voice reader settings."
+            data-hi="पसंदीदा अध्ययन भाषा (इंग्लिश / हिंग्लिश / हिंदी) और वॉइस रीडर सेटिंग्स।">Preferred teaching language (English / Hinglish / Hindi) and voice reader settings.</li>
+        <li data-en="User-selected PDF document URI references opened through Android's system file picker."
+            data-hi="एंड्रॉइड सिस्टम फ़ाइल पिकर के माध्यम से खोली गई चयनित PDF फ़ाइलों के स्थानीय संदर्भ।">User-selected PDF document URI references opened through Android's system file picker.</li>
       </ul>
     </section>
 
     <section>
-      <h2>3. Data Processed via Third-Party Services</h2>
+      <h2 data-en="3. Data Processed via Third-Party Services" data-hi="3. तृतीय-पक्ष सेवाओं द्वारा प्रोसेस किया गया डेटा">3. Data Processed via Third-Party Services</h2>
       <ul>
-        <li><strong>Firebase Authentication (Mobile OTP Login):</strong> Public builds verify your mobile number via SMS OTP through Firebase Authentication to link your 10-day trial and ₹100/month subscription across reinstalls. The App does not request SMS read permissions.</li>
-        <li><strong>Direct Payment Gateway (Subscriptions):</strong> Access to Prof. NEET uses a paid subscription (₹10 for a 10-day all-access trial, then ₹100/month) processed securely via an external HTTPS payment gateway (UPI AutoPay, Card, or Net Banking). We never receive, view, or store your UPI PIN, card number, or bank account credentials. When you tap <em>Verify Payment</em>, the Email, Phone number, or Payment ID you enter is transmitted over encrypted HTTPS solely to confirm your active subscription status.</li>
-        <li><strong>Firebase AI Logic (Google Gemini API):</strong> When you submit a doubt, question, study page text, or an image selected via the Android Photo Picker, that content is transmitted over encrypted HTTPS solely to generate your educational explanation, quiz, or answer.</li>
-        <li><strong>Firebase App Check (reCAPTCHA Enterprise):</strong> Used to verify that requests originate from an authentic install of Prof. NEET and to prevent service abuse.</li>
-        <li><strong>On-Device OCR (Google ML Kit):</strong> Text recognition on selected study PDF pages or question photos runs locally on your device.</li>
+        <li data-en="<strong>Firebase Authentication (Google Sign-In):</strong> Used to verify your Google account and securely link your 10-day trial and ₹100/month subscription across reinstalls."
+            data-hi="<strong>Firebase Authentication (Google साइन-इन):</strong> आपके Google खाते को सत्यापित करने और पुनः इंस्टॉल करने पर भी आपके 10-दिन के ट्रायल व ₹100/माह सब्सक्रिप्शन को सुरक्षित रखने के लिए उपयोग किया जाता है।"><strong>Firebase Authentication (Google Sign-In):</strong> Used to verify your Google account and securely link your 10-day trial and ₹100/month subscription across reinstalls.</li>
+        <li data-en="<strong>Direct Payment Gateway (Subscriptions):</strong> Access to Prof. NEET uses a paid subscription (₹10 for a 10-day all-access trial, then ₹100/month) processed securely via Razorpay (UPI, Card, or Net Banking). We never receive, view, or store your UPI PIN, card number, or bank credentials. When you tap <em>Verify Payment</em>, the Email, Phone number, or Payment ID you enter is transmitted over encrypted HTTPS solely to confirm your subscription status."
+            data-hi="<strong>डायरेक्ट पेमेंट गेटवे (सब्सक्रिप्शन):</strong> Prof. NEET की सुविधाएं पेड सब्सक्रिप्शन (₹10 में 10 दिन का ऑल-एक्सेस ट्रायल, उसके बाद ₹100/माह) द्वारा उपलब्ध हैं, जो Razorpay (UPI, कार्ड या नेट बैंकिंग) से सुरक्षित रूप से प्रोसेस होता है। हम आपका UPI PIN, कार्ड नंबर या बैंक विवरण कभी नहीं देखते या सहेजते हैं। <em>Verify Payment</em> पर क्लिक करने पर आपका दर्ज ईमेल, फ़ोन या Payment ID केवल सब्सक्रिप्शन स्थिति की पुष्टि हेतु एन्क्रिप्टेड HTTPS के माध्यम से भेजा जाता है।"><strong>Direct Payment Gateway (Subscriptions):</strong> Access to Prof. NEET uses a paid subscription (₹10 for a 10-day all-access trial, then ₹100/month) processed securely via Razorpay (UPI, Card, or Net Banking). We never receive, view, or store your UPI PIN, card number, or bank credentials. When you tap <em>Verify Payment</em>, the Email, Phone number, or Payment ID you enter is transmitted over encrypted HTTPS solely to confirm your subscription status.</li>
+        <li data-en="<strong>Firebase AI Logic (Google Gemini API):</strong> When you submit a doubt, question, study page text, or an image selected via the Android Photo Picker, that content is transmitted over encrypted HTTPS solely to generate your educational explanation, quiz, or answer."
+            data-hi="<strong>Firebase AI Logic (Google Gemini API):</strong> जब आप कोई डाउट, प्रश्न, अध्ययन पृष्ठ का टेक्स्ट या एंड्रॉइड फोटो पिकर से चुनी गई इमेज भेजते हैं, तो वह सामग्री केवल शैक्षिक उत्तर, व्याख्या या क्विज़ बनाने के लिए एन्क्रिप्टेड HTTPS द्वारा भेजी जाती है।"><strong>Firebase AI Logic (Google Gemini API):</strong> When you submit a doubt, question, study page text, or an image selected via the Android Photo Picker, that content is transmitted over encrypted HTTPS solely to generate your educational explanation, quiz, or answer.</li>
+        <li data-en="<strong>Firebase App Check (reCAPTCHA Enterprise):</strong> Used to verify that requests originate from an authentic install of Prof. NEET and to prevent service abuse."
+            data-hi="<strong>Firebase App Check (reCAPTCHA Enterprise):</strong> यह सुनिश्चित करने के लिए उपयोग किया जाता है कि अनुरोध Prof. NEET के वास्तविक ऐप से आ रहे हैं और दुरुपयोग रोका जा सके।"><strong>Firebase App Check (reCAPTCHA Enterprise):</strong> Used to verify that requests originate from an authentic install of Prof. NEET and to prevent service abuse.</li>
+        <li data-en="<strong>On-Device OCR (Google ML Kit):</strong> Text recognition on selected study PDF pages or question photos runs locally on your device."
+            data-hi="<strong>ऑन-डिवाइस OCR (Google ML Kit):</strong> चयनित PDF पृष्ठों या प्रश्न फोटो से टेक्स्ट पहचान की प्रक्रिया सीधे आपके डिवाइस पर स्थानीय रूप से चलती है।"><strong>On-Device OCR (Google ML Kit):</strong> Text recognition on selected study PDF pages or question photos runs locally on your device.</li>
       </ul>
-      <p>We do <strong>not</strong> sell your personal data, display third-party ads, or collect advertising IDs, contacts, SMS, call logs, or background location.</p>
+      <p data-en="We do <strong>not</strong> sell your personal data, display third-party ads, or collect advertising IDs, contacts, SMS, call logs, or background location."
+         data-hi="हम आपका व्यक्तिगत डेटा <strong>नहीं</strong> बेचते हैं, न ही विज्ञापन दिखाते हैं और न ही विज्ञापन ID, कॉन्टैक्ट, SMS, कॉल लॉग या लोकेशन एकत्र करते हैं।">We do <strong>not</strong> sell your personal data, display third-party ads, or collect advertising IDs, contacts, SMS, call logs, or background location.</p>
     </section>
 
     <section>
-      <h2>4. Permissions Used</h2>
+      <h2 data-en="4. Permissions Used" data-hi="4. उपयोग की गई अनुमतियाँ">4. Permissions Used</h2>
       <ul>
-        <li><code>INTERNET</code>: Required to communicate securely with Firebase AI Logic, reCAPTCHA verification, and subscription status verification.</li>
-        <li><strong>Zero-permission pickers:</strong> Photos are chosen using the Android System Photo Picker, PDFs are opened via the Storage Access Framework (SAF), and optional voice questions use the system Speech Recognizer. The App does not request broad gallery, microphone, or storage permissions.</li>
+        <li data-en="<code>INTERNET</code>: Required to communicate securely with Firebase AI Logic, reCAPTCHA verification, and subscription status verification."
+            data-hi="<code>INTERNET</code>: Firebase AI Logic, reCAPTCHA सत्यापन और सब्सक्रिप्शन स्थिति की जांच के लिए आवश्यक।"><code>INTERNET</code>: Required to communicate securely with Firebase AI Logic, reCAPTCHA verification, and subscription status verification.</li>
+        <li data-en="<strong>Zero-permission pickers:</strong> Photos are chosen using the Android System Photo Picker, PDFs are opened via the Storage Access Framework (SAF), and optional voice questions use the system Speech Recognizer. The App does not request broad gallery, microphone, or storage permissions."
+            data-hi="<strong>जीरो-परमिशन पिकर:</strong> फोटो एंड्रॉइड सिस्टम फोटो पिकर से, PDF स्टोरेज एक्सेस फ्रेमवर्क (SAF) से और वैकल्पिक वॉइस प्रश्न सिस्टम स्पीच रिकॉग्नाइज़र से लिए जाते हैं। ऐप गैलरी, माइक्रोफोन या स्टोरेज की व्यापक अनुमति नहीं मांगता।"><strong>Zero-permission pickers:</strong> Photos are chosen using the Android System Photo Picker, PDFs are opened via the Storage Access Framework (SAF), and optional voice questions use the system Speech Recognizer. The App does not request broad gallery, microphone, or storage permissions.</li>
       </ul>
     </section>
 
     <section>
-      <h2>5. Data Retention &amp; Deletion</h2>
-      <p>Because your study records are stored locally on your device, you can permanently delete all of your data at any time by:</p>
+      <h2 data-en="5. Data Retention &amp; Deletion" data-hi="5. डेटा संरक्षण और हटाना">5. Data Retention &amp; Deletion</h2>
+      <p data-en="Because your study records are stored locally on your device, you can permanently delete all of your data at any time by:"
+         data-hi="क्योंकि आपके अध्ययन रिकॉर्ड आपके डिवाइस पर सहेजे जाते हैं, आप किसी भी समय अपना सारा डेटा स्थायी रूप से हटा सकते हैं:">Because your study records are stored locally on your device, you can permanently delete all of your data at any time by:</p>
       <ul>
-        <li>Opening <strong>Settings</strong> inside Prof. NEET and tapping <strong>Clear Local Study Data</strong>, or</li>
-        <li>Clearing app storage in Android Settings or uninstalling the App.</li>
+        <li data-en="Opening <strong>Settings</strong> inside Prof. NEET and tapping <strong>Clear Local Study Data</strong>, or"
+            data-hi="Prof. NEET के अंदर <strong>Settings</strong> खोलकर <strong>Clear Local Study Data</strong> पर क्लिक करके, या">Opening <strong>Settings</strong> inside Prof. NEET and tapping <strong>Clear Local Study Data</strong>, or</li>
+        <li data-en="Clearing app storage in Android Settings or uninstalling the App."
+            data-hi="एंड्रॉइड सेटिंग्स में ऐप स्टोरेज क्लियर करके या ऐप को अनइंस्टॉल करके।">Clearing app storage in Android Settings or uninstalling the App.</li>
       </ul>
     </section>
 
     <section>
-      <h2>6. Children's Privacy</h2>
-      <p>Prof. NEET is designed for NEET-UG exam aspirants and secondary/higher-secondary students preparing for medical entrance exams. Study features do not require account sign-up; only minimal contact/payment reference information submitted during subscription checkout or verification is used to manage access.</p>
+      <h2 data-en="6. Children's Privacy" data-hi="6. बच्चों और छात्रों की गोपनीयता">6. Children's Privacy</h2>
+      <p data-en="Prof. NEET is designed for NEET-UG exam aspirants and secondary/higher-secondary students preparing for medical entrance exams. Only minimal account and payment reference information submitted during Google Sign-In or subscription checkout is used to manage access."
+         data-hi="Prof. NEET को NEET-UG अभ्यर्थियों और मेडिकल प्रवेश परीक्षा की तैयारी करने वाले छात्रों के लिए बनाया गया है। एक्सेस प्रबंधित करने के लिए केवल Google साइन-इन और पेमेंट चेकआउट के दौरान दी गई न्यूनतम जानकारी का उपयोग होता है।">Prof. NEET is designed for NEET-UG exam aspirants and secondary/higher-secondary students preparing for medical entrance exams. Only minimal account and payment reference information submitted during Google Sign-In or subscription checkout is used to manage access.</p>
     </section>
 
     <section>
-      <h2>7. Educational Disclaimer</h2>
-      <p>Prof. NEET is an independent study aid and is <strong>not</strong> affiliated with, sponsored by, or officially endorsed by the National Testing Agency (NTA), National Medical Commission (NMC), or NCERT. Students should always verify official exam notifications and syllabus updates from official government portals.</p>
+      <h2 data-en="7. Educational Disclaimer" data-hi="7. शैक्षिक अस्वीकरण">7. Educational Disclaimer</h2>
+      <p data-en="Prof. NEET is an independent study aid and is <strong>not</strong> affiliated with, sponsored by, or officially endorsed by the National Testing Agency (NTA), National Medical Commission (NMC), or NCERT. Students should always verify official exam notifications and syllabus updates from official government portals."
+         data-hi="Prof. NEET एक स्वतंत्र अध्ययन सहायता ऐप है और यह NTA, NMC या NCERT से <strong>संबद्ध, प्रायोजित या आधिकारिक रूप से समर्थित नहीं</strong> है। छात्र आधिकारिक परीक्षा सूचनाओं और पाठ्यक्रम अपडेट के लिए सदैव आधिकारिक सरकारी पोर्टल की जांच करें।">Prof. NEET is an independent study aid and is <strong>not</strong> affiliated with, sponsored by, or officially endorsed by the National Testing Agency (NTA), National Medical Commission (NMC), or NCERT. Students should always verify official exam notifications and syllabus updates from official government portals.</p>
     </section>
 
     <section>
-      <h2>8. Changes &amp; Contact</h2>
-      <p>We may update this Privacy Policy from time to time. Any updates will be published on this page with an updated effective date.</p>
-      <p>If you have any questions about this Privacy Policy or data practices, contact the developer at: <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a></p>
+      <h2 data-en="8. Changes &amp; Contact" data-hi="8. बदलाव और संपर्क">8. Changes &amp; Contact</h2>
+      <p data-en="We may update this Privacy Policy from time to time. Any updates will be published on this page with an updated effective date."
+         data-hi="हम समय-समय पर इस गोपनीयता नीति को अपडेट कर सकते हैं। कोई भी बदलाव नई प्रभावी तिथि के साथ इसी पृष्ठ पर प्रकाशित किया जाएगा।">We may update this Privacy Policy from time to time. Any updates will be published on this page with an updated effective date.</p>
+      <p data-en="If you have any questions about this Privacy Policy or data practices, contact us at: <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a> or WhatsApp/Call <a href='tel:+918818907515'>+91 88189 07515</a>."
+         data-hi="इस गोपनीयता नीति या डेटा उपयोग से संबंधित किसी भी प्रश्न के लिए संपर्क करें: <a href='mailto:akashsisodiya982@gmail.com'>akashsisodiya982@gmail.com</a> या व्हाट्सएप/कॉल <a href='tel:+918818907515'>+91 88189 07515</a>।">If you have any questions about this Privacy Policy or data practices, contact us at: <a href="mailto:akashsisodiya982@gmail.com">akashsisodiya982@gmail.com</a> or WhatsApp/Call <a href="tel:+918818907515">+91 88189 07515</a>.</p>
     </section>
 
-    <footer>
+    <footer data-en="&copy; 2026 Prof. NEET &bull; <a href='./terms-and-refunds.html'>Terms &amp; Refunds</a> &bull; <a href='./index.html'>Home</a>"
+            data-hi="&copy; 2026 Prof. NEET &bull; <a href='./terms-and-refunds.html'>नियम एवं रिफंड</a> &bull; <a href='./index.html'>होम</a>">
       &copy; 2026 Prof. NEET &bull; <a href="./terms-and-refunds.html">Terms &amp; Refunds</a> &bull; <a href="./index.html">Home</a>
     </footer>
   </div>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = "prof_neet_lang";
+      var toggleBtn = document.getElementById("langToggle");
+      var titles = { en: "Privacy Policy — Prof. NEET", hi: "गोपनीयता नीति — Prof. NEET" };
+
+      function applyLanguage(lang) {
+        var isHindi = lang === "hi";
+        document.documentElement.lang = isHindi ? "hi" : "en";
+        document.title = isHindi ? titles.hi : titles.en;
+        var nodes = document.querySelectorAll("[data-en][data-hi]");
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          el.innerHTML = isHindi ? el.getAttribute("data-hi") : el.getAttribute("data-en");
+        }
+        if (toggleBtn) {
+          toggleBtn.innerHTML = isHindi ? "&#127760; View in English" : "&#127760; हिंदी में देखें";
+          toggleBtn.classList.toggle("is-hindi", isHindi);
+        }
+      }
+
+      var saved = "en";
+      try {
+        var stored = localStorage.getItem(STORAGE_KEY);
+        if (stored === "hi" || stored === "en") saved = stored;
+      } catch (e) {}
+      applyLanguage(saved);
+
+      if (toggleBtn) {
+        toggleBtn.addEventListener("click", function () {
+          var next = document.documentElement.lang === "hi" ? "en" : "hi";
+          try { localStorage.setItem(STORAGE_KEY, next); } catch (e) {}
+          applyLanguage(next);
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
