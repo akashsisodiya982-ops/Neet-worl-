@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -73,12 +75,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.admin.AdminMonitor
 import com.example.auth.GoogleAuthManager
 import com.example.billing.BillingManager
 import com.example.data.LocalStudyStore
 import com.example.data.NeetSubject
 import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
+import com.example.ui.components.AdminDashboardScreen
 import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
 import com.example.ui.components.GoogleLoginGate
@@ -154,6 +158,7 @@ fun ProfNeetApp() {
     val subscriptionState by billingManager.state.collectAsStateWithLifecycle()
     val googleAuthManager = remember { GoogleAuthManager() }
     val googleAuthState by googleAuthManager.state.collectAsStateWithLifecycle()
+    val adminState by AdminMonitor.state.collectAsStateWithLifecycle()
 
     val vm: ProfNeetViewModel = viewModel(
         factory = viewModelFactory {
@@ -218,11 +223,18 @@ fun ProfNeetApp() {
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
     var showLoginPreview by remember { mutableStateOf(false) }
+    var showAdminDashboard by remember { mutableStateOf(false) }
+    var showSourcePrompt by remember(context) {
+        mutableStateOf(AdminMonitor.shouldShowSourcePrompt(context))
+    }
 
-    DisposableEffect(billingManager, googleAuthManager, vm, masteryVm) {
+    val isAdminCandidate = AdminMonitor.isAdminEmail(googleAuthState.email)
+    val hasAdminAccess = isAdminCandidate && adminState.isVerifiedAdmin
+
+    DisposableEffect(billingManager, googleAuthManager, vm, masteryVm, hasAdminAccess) {
         billingManager.startConnection()
         val gate: () -> Boolean = {
-            val allowed = billingManager.hasProAccess()
+            val allowed = billingManager.hasProAccess() || hasAdminAccess
             if (!allowed) showPaywallSheet = true
             allowed
         }
@@ -243,23 +255,40 @@ fun ProfNeetApp() {
         }
     }
 
-    // Automatically prefill & verify payment as soon as Google Sign-In succeeds
+    // Automatically prefill & verify payment + send 24h heartbeat as soon as Google Sign-In succeeds
     LaunchedEffect(googleAuthState.isAuthenticated, googleAuthState.email) {
         if (googleAuthState.isAuthenticated && googleAuthState.email.isNotBlank()) {
             billingManager.onAccountVerified(googleAuthState.email)
+            AdminMonitor.reportUserHeartbeat(
+                context = context,
+                email = googleAuthState.email,
+                displayName = googleAuthState.displayName,
+            )
+            if (AdminMonitor.isAdminEmail(googleAuthState.email)) {
+                AdminMonitor.refreshAdminSummary(silent = true)
+            } else {
+                AdminMonitor.resetAdminState()
+            }
+        } else {
+            AdminMonitor.resetAdminState()
         }
     }
 
-    // Live 60-second expiry check so the ₹100/month renewal screen appears automatically once 10 days finish
-    LaunchedEffect(billingManager) {
+    // Periodic expiry check (60s) + automatic Admin alert check (every 5 min) so no manual daily check needed
+    LaunchedEffect(billingManager, isAdminCandidate) {
+        var tick = 0
         while (true) {
             delay(60_000L)
             billingManager.checkExpiryNow()
+            tick++
+            if (isAdminCandidate && tick % 5 == 0) {
+                AdminMonitor.refreshAdminSummary(silent = true)
+            }
         }
     }
 
     val needsLogin = !com.example.BuildConfig.DEBUG && !googleAuthState.isAuthenticated
-    val isLockedBehindPaywall = !com.example.BuildConfig.DEBUG && !subscriptionState.isSubscribed
+    val isLockedBehindPaywall = !com.example.BuildConfig.DEBUG && !subscriptionState.isSubscribed && !hasAdminAccess
     val isGated = needsLogin || isLockedBehindPaywall || showLoginPreview
 
     LaunchedEffect(snackbarMsg) {
@@ -303,7 +332,17 @@ fun ProfNeetApp() {
             onChangePhoneSignOut = {
                 googleAuthManager.signOut(context) {
                     billingManager.clearOnSignOut()
+                    AdminMonitor.resetAdminState()
                 }
+            },
+            showSourcePrompt = showSourcePrompt,
+            onSelectSource = { src ->
+                showSourcePrompt = false
+                AdminMonitor.saveSourceAndSync(context, src, googleAuthState.email, googleAuthState.displayName)
+            },
+            onDismissSource = {
+                showSourcePrompt = false
+                AdminMonitor.dismissSourcePrompt(context)
             },
         )
         if (showPrivacySheet) {
@@ -414,6 +453,7 @@ fun ProfNeetApp() {
                                 billingManager.refreshCatalogAndPurchases()
                                 showPaywallSheet = true
                             },
+                            adminAlertCount = if (isAdminCandidate) adminState.badgeAlertCount else 0,
                         )
 
                         MainTab.BOOKS -> {
@@ -768,6 +808,29 @@ fun ProfNeetApp() {
                     Text(stringResource(R.string.settings_privacy_button))
                 }
 
+                if (isAdminCandidate || com.example.BuildConfig.DEBUG) {
+                    OutlinedButton(
+                        onClick = {
+                            showSettingsSheet = false
+                            showAdminDashboard = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_admin_panel_button"),
+                    ) {
+                        Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Admin Control Panel")
+                        if (adminState.badgeAlertCount > 0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Badge {
+                                Text(adminState.badgeAlertCount.coerceAtMost(99).toString())
+                            }
+                        }
+                    }
+                }
+
                 if (com.example.BuildConfig.DEBUG) {
                     OutlinedButton(
                         onClick = {
@@ -849,6 +912,18 @@ fun ProfNeetApp() {
 
     if (showPrivacySheet) {
         PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
+    }
+
+    if (showAdminDashboard) {
+        AdminDashboardScreen(
+            state = adminState,
+            onRefresh = { AdminMonitor.refreshAdminSummary(silent = false) },
+            onRunSelfTest = { AdminMonitor.runLiveSelfTest() },
+            onSendTestAlert = { AdminMonitor.sendTestAlert() },
+            onManageUser = { id, action -> AdminMonitor.manageUser(id, action) },
+            onResolveAlert = { id, all, clear -> AdminMonitor.resolveAlerts(id, all, clear) },
+            onDismiss = { showAdminDashboard = false },
+        )
     }
 
     if (showPaywallSheet) {

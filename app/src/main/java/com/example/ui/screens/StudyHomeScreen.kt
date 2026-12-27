@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -105,6 +107,7 @@ fun StudyHomeScreen(
     onOpenNotebook: () -> Unit = {},
     subscriptionState: SubscriptionUiState? = null,
     onOpenSubscription: () -> Unit = {},
+    adminAlertCount: Int = 0,
 ) {
     var selectedSubject by remember { mutableStateOf(NeetSubject.GENERAL) }
     val filteredChapters = remember(selectedSubject) {
@@ -192,11 +195,21 @@ fun StudyHomeScreen(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("settings_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.cd_settings),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        BadgedBox(
+                            badge = {
+                                if (adminAlertCount > 0) {
+                                    Badge {
+                                        Text(adminAlertCount.coerceAtMost(99).toString())
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

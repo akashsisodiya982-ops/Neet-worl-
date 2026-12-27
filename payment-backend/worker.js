@@ -20,6 +20,8 @@
  *                     Response: { "active": true|false, "plan": "...", "expiresAtMs": <epochMs>, "message": "..." }
  */
 
+import { handleTelemetryOrAdmin } from "./admin.js";
+
 const EXPECTED_PACKAGE_NAME = "com.aistudio.profneet.kvrtxm";
 const TRIAL_MIN_PAISE = 1000; // ₹10
 const MONTHLY_MIN_PAISE = 10000; // ₹100
@@ -35,7 +37,7 @@ const SUBSCRIPTION_ID_RE = /^sub_[A-Za-z0-9]{6,32}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
@@ -53,6 +55,14 @@ export default {
         200
       );
     }
+
+    const adminResponse = await handleTelemetryOrAdmin(request, env, ctx, path, {
+      jsonResponse,
+      readBodyLimited,
+      saveSubscriptionRecord,
+      revokeLinkedKeys,
+    });
+    if (adminResponse) return adminResponse;
 
     if (request.method === "POST" && path === "/webhook") {
       return handleRazorpayWebhook(request, env);

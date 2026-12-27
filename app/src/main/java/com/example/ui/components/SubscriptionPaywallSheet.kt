@@ -89,6 +89,9 @@ fun SubscriptionPaywallGate(
     modifier: Modifier = Modifier,
     verifiedPhoneLabel: String? = null,
     onChangePhoneSignOut: (() -> Unit)? = null,
+    showSourcePrompt: Boolean = false,
+    onSelectSource: ((String) -> Unit)? = null,
+    onDismissSource: (() -> Unit)? = null,
 ) {
     val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
 
@@ -179,6 +182,13 @@ fun SubscriptionPaywallGate(
                             }
                         }
                     }
+                }
+
+                if (showSourcePrompt && onSelectSource != null && onDismissSource != null) {
+                    AcquisitionSourceCard(
+                        onSelectSource = onSelectSource,
+                        onDismiss = onDismissSource,
+                    )
                 }
 
                 PaywallPlanContent(

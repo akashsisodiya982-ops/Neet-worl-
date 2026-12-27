@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.edit
 import com.example.BuildConfig
+import com.example.admin.AdminMonitor
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -257,16 +258,19 @@ fun formatFriendlyAiError(e: Exception, fallback: String): String {
     val msg = "${e.message.orEmpty()} ${e.cause?.message.orEmpty()}"
     return when {
         msg.contains("FirebaseApp is not initialized", ignoreCase = true) ||
-            msg.contains("Default FirebaseApp", ignoreCase = true) ->
+            msg.contains("Default FirebaseApp", ignoreCase = true) -> {
+            AdminMonitor.reportIssue("Firebase Config", msg.ifBlank { fallback }, "CRITICAL")
             if (BuildConfig.DEBUG) {
                 "Is APK me Firebase config (google-services.json) missing hai. GitHub Settings → Secrets me 'GOOGLE_SERVICES_JSON' add karke naya APK build karein."
             } else {
                 "App configuration error. Please download the latest Prof. NEET APK from the official website."
             }
+        }
 
         msg.contains("App Check token is invalid", ignoreCase = true) ||
             msg.contains("app check", ignoreCase = true) ||
             msg.contains("attestation", ignoreCase = true) -> {
+            AdminMonitor.reportIssue("App Check / AI", msg.ifBlank { fallback }, "CRITICAL")
             if (BuildConfig.DEBUG) {
                 val detail = appCheckInitError?.let { " ($it)" }.orEmpty()
                 "Firebase App Check verify nahi hua [Provider: $activeAppCheckProvider$detail]. Neeche 'Fix App Check' par tap karke Debug Token ya reCAPTCHA setup karein."
@@ -275,10 +279,17 @@ fun formatFriendlyAiError(e: Exception, fallback: String): String {
             }
         }
 
-        msg.contains("Something unexpected", ignoreCase = true) ->
+        msg.contains("Something unexpected", ignoreCase = true) -> {
+            AdminMonitor.reportIssue("AI Mentor / MCQ", e.cause?.localizedMessage ?: fallback, "WARNING")
             e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
                 ?: "Connection hiccup while generating response. Please retry."
+        }
 
-        else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        else -> {
+            if (!BuildConfig.DEBUG) {
+                AdminMonitor.reportIssue("AI Feature", msg.ifBlank { fallback }, "ERROR")
+            }
+            e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        }
     }
 }

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.edit
 import com.example.BuildConfig
+import com.example.admin.AdminMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -322,6 +323,7 @@ class BillingManager(context: Context) {
                 val body = stream?.let { BufferedReader(InputStreamReader(it)).readText() }.orEmpty()
 
                 if (code !in 200..299) {
+                    AdminMonitor.reportIssue("Payment Verify", "HTTP $code while verifying payment", "ERROR")
                     if (!silent) {
                         _state.value = _state.value.copy(
                             isLoading = false,
@@ -396,6 +398,7 @@ class BillingManager(context: Context) {
             } catch (e: Exception) {
                 Log.e(TAG, "Subscription verification failed", e)
                 if (!silent) {
+                    AdminMonitor.reportIssue("Payment Verify", e.localizedMessage ?: "Network error", "WARNING")
                     _state.value = _state.value.copy(
                         isLoading = false,
                         errorMessage = "Could not reach payment verification server. Check your internet connection.",

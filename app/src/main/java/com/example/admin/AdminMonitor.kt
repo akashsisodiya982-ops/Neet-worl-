@@ -1,0 +1,558 @@
+package com.example.admin
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import androidx.core.content.edit
+import com.example.BuildConfig
+import com.example.util.testLiveAppCheckToken
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Lightweight Telemetry, Crash Alerting & Admin Control Client.
+ *
+ * Security:
+ * - Zero admin passwords or API secrets are bundled in the APK.
+ * - Admin actions attach a live RS256 Firebase Auth ID token; Cloudflare Worker
+ *   cryptographically verifies Google's signature and enforces email == ADMIN_EMAIL.
+ */
+object AdminMonitor {
+    private const val TAG = "AdminMonitor"
+    const val ADMIN_EMAIL = "akashsisodiya982@gmail.com"
+    const val DEFAULT_BACKEND_BASE_URL = "https://payment-backend.akashsisodiya982.workers.dev"
+
+    private const val PREFS_NAME = "prof_neet_telemetry_prefs"
+    private const val KEY_SOURCE = "acquisition_source"
+    private const val KEY_SOURCE_PROMPT_DISMISSED = "source_prompt_dismissed"
+    private const val KEY_LAST_HEARTBEAT_MS = "last_heartbeat_ms"
+    private const val KEY_PENDING_CRASH_MSG = "pending_crash_msg"
+    private const val KEY_PENDING_CRASH_TIME = "pending_crash_time"
+
+    private const val HEARTBEAT_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    private const val ISSUE_DEDUP_MS = 15L * 60L * 1000L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val recentIssueTimestamps = ConcurrentHashMap<String, Long>()
+    private var appContextRef: Context? = null
+    private var crashHandlerInstalled = false
+
+    private val _state = MutableStateFlow(AdminUiState())
+    val state: StateFlow<AdminUiState> = _state.asStateFlow()
+
+    private fun backendBaseUrl(): String {
+        val rawVerify = BuildConfig.PAYMENT_VERIFY_URL.trim()
+        if (rawVerify.startsWith("https://", ignoreCase = true)) {
+            return rawVerify
+                .removeSuffix("/")
+                .removeSuffix("/verify")
+        }
+        return DEFAULT_BACKEND_BASE_URL
+    }
+
+    fun isAdminEmail(email: String?): Boolean =
+        email?.trim()?.equals(ADMIN_EMAIL, ignoreCase = true) == true
+
+    fun init(context: Context) {
+        val appCtx = context.applicationContext ?: context
+        appContextRef = appCtx
+        installCrashReporter(appCtx)
+        flushPendingCrash(appCtx)
+    }
+
+    fun installCrashReporter(context: Context) {
+        val appCtx = context.applicationContext ?: context
+        appContextRef = appCtx
+        if (crashHandlerInstalled) return
+        crashHandlerInstalled = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val summary = "${throwable::class.java.simpleName}: ${throwable.message.orEmpty()}"
+                    .take(280)
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                prefs.edit(commit = true) {
+                    putString(KEY_PENDING_CRASH_MSG, summary)
+                    putLong(KEY_PENDING_CRASH_TIME, System.currentTimeMillis())
+                }
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
+    private fun flushPendingCrash(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pending = prefs.getString(KEY_PENDING_CRASH_MSG, null)?.trim().orEmpty()
+        if (pending.isEmpty()) return
+        prefs.edit {
+            remove(KEY_PENDING_CRASH_MSG)
+            remove(KEY_PENDING_CRASH_TIME)
+        }
+        reportIssue(feature = "App Crash", message = pending, severity = "CRITICAL")
+    }
+
+    fun getSavedSource(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SOURCE, "")
+            .orEmpty()
+    }
+
+    fun shouldShowSourcePrompt(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_SOURCE, "").orEmpty()
+        val dismissed = prefs.getBoolean(KEY_SOURCE_PROMPT_DISMISSED, false)
+        return saved.isBlank() && !dismissed
+    }
+
+    fun dismissSourcePrompt(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_SOURCE_PROMPT_DISMISSED, true) }
+    }
+
+    fun saveSourceAndSync(context: Context, source: String, email: String, displayName: String) {
+        val clean = source.trim().lowercase()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit {
+            putString(KEY_SOURCE, clean)
+            putBoolean(KEY_SOURCE_PROMPT_DISMISSED, true)
+            putLong(KEY_LAST_HEARTBEAT_MS, 0L) // Force immediate heartbeat sync
+        }
+        if (email.isNotBlank()) {
+            reportUserHeartbeat(context, email, displayName, force = true)
+        }
+    }
+
+    fun reportUserHeartbeat(
+        context: Context,
+        email: String,
+        displayName: String = "",
+        force: Boolean = false,
+    ) {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) return
+        val appCtx = context.applicationContext ?: context
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong(KEY_LAST_HEARTBEAT_MS, 0L)
+        if (!force && now - last < HEARTBEAT_INTERVAL_MS) return
+
+        val source = prefs.getString(KEY_SOURCE, "").orEmpty().ifBlank { "unknown" }
+        prefs.edit { putLong(KEY_LAST_HEARTBEAT_MS, now) }
+
+        scope.launch {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("email", cleanEmail)
+                    put("displayName", displayName.take(80))
+                    put("source", source)
+                    put("appVersion", BuildConfig.VERSION_NAME)
+                    put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
+                }
+                httpRequest(
+                    urlStr = "${backendBaseUrl()}/telemetry/user",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = null,
+                )
+            }.onFailure { Log.w(TAG, "Heartbeat skipped: ${it.message}") }
+        }
+    }
+
+    fun reportIssue(
+        feature: String,
+        message: String,
+        severity: String = "ERROR",
+    ) {
+        val cleanMsg = message.trim().take(320)
+        if (cleanMsg.isBlank()) return
+        val dedupKey = "${feature.lowercase()}::${cleanMsg.lowercase().take(80)}"
+        val now = System.currentTimeMillis()
+        val prev = recentIssueTimestamps[dedupKey] ?: 0L
+        if (now - prev < ISSUE_DEDUP_MS) return
+        recentIssueTimestamps[dedupKey] = now
+
+        val userEmail = runCatching { Firebase.auth.currentUser?.email.orEmpty() }.getOrDefault("")
+        scope.launch {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("feature", feature.take(60))
+                    put("message", cleanMsg)
+                    put("severity", severity)
+                    put("appVersion", BuildConfig.VERSION_NAME)
+                    if (userEmail.isNotBlank()) put("userEmail", userEmail)
+                }
+                httpRequest(
+                    urlStr = "${backendBaseUrl()}/telemetry/issue",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = null,
+                )
+            }.onFailure { Log.w(TAG, "Issue report skipped: ${it.message}") }
+        }
+    }
+
+    fun resetAdminState() {
+        _state.value = AdminUiState()
+    }
+
+    fun refreshAdminSummary(silent: Boolean = false) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val email = currentUser?.email
+        if (currentUser == null || !isAdminEmail(email)) {
+            _state.value = AdminUiState()
+            return
+        }
+
+        if (!silent) {
+            _state.value = _state.value.copy(
+                isLoading = true,
+                errorMessage = null,
+                statusMessage = null,
+            )
+        }
+
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Could not get Firebase auth token.")
+
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/summary",
+                    method = "GET",
+                    bodyJson = null,
+                    bearerToken = token,
+                )
+
+                if (code !in 200..299) {
+                    val errText = runCatching { JSONObject(body).optString("error") }
+                        .getOrDefault("")
+                        .ifBlank { "HTTP $code" }
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        isVerifiedAdmin = if (code == 401 || code == 403) false else _state.value.isVerifiedAdmin,
+                        errorMessage = if (silent) null else "Admin sync failed: $errText",
+                    )
+                    return@launch
+                }
+
+                val summary = parseSummary(JSONObject(body))
+                _state.value = _state.value.copy(
+                    isVerifiedAdmin = true,
+                    isLoading = false,
+                    summary = summary,
+                    errorMessage = null,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Admin summary fetch failed", e)
+                if (!silent) {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        errorMessage = "Could not load Admin Panel: ${e.localizedMessage ?: "Network error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun manageUser(identifier: String, action: String) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        if (!isAdminEmail(currentUser.email)) return
+
+        _state.value = _state.value.copy(isMutating = true, errorMessage = null, statusMessage = null)
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Missing auth token.")
+                val payload = JSONObject().apply {
+                    put("identifier", identifier.trim())
+                    put("action", action)
+                }
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/manage-user",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = token,
+                )
+                if (code !in 200..299) {
+                    val errText = runCatching { JSONObject(body).optString("error") }
+                        .getOrDefault("")
+                        .ifBlank { "HTTP $code" }
+                    _state.value = _state.value.copy(
+                        isMutating = false,
+                        errorMessage = "Action failed: $errText",
+                    )
+                    return@launch
+                }
+
+                val label = when (action) {
+                    "grant_trial" -> "Granted 10-day Trial to ${identifier.trim()}"
+                    "grant_monthly" -> "Granted 31-day ₹100 Monthly Plan to ${identifier.trim()}"
+                    else -> "Access paused for ${identifier.trim()}"
+                }
+                _state.value = _state.value.copy(isMutating = false, statusMessage = label)
+                refreshAdminSummary(silent = true)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isMutating = false,
+                    errorMessage = "Action failed: ${e.localizedMessage ?: "Network error"}",
+                )
+            }
+        }
+    }
+
+    fun resolveAlerts(
+        alertId: String? = null,
+        resolveAll: Boolean = false,
+        clearResolved: Boolean = false,
+    ) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        if (!isAdminEmail(currentUser.email)) return
+
+        _state.value = _state.value.copy(isMutating = true, errorMessage = null, statusMessage = null)
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Missing auth token.")
+                val payload = JSONObject().apply {
+                    if (!alertId.isNullOrBlank()) put("alertId", alertId)
+                    if (resolveAll) put("resolveAll", true)
+                    if (clearResolved) put("clearResolved", true)
+                }
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/alerts/resolve",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = token,
+                )
+                if (code !in 200..299) {
+                    _state.value = _state.value.copy(
+                        isMutating = false,
+                        errorMessage = "Could not update alerts (HTTP $code).",
+                    )
+                    return@launch
+                }
+                _state.value = _state.value.copy(
+                    isMutating = false,
+                    statusMessage = when {
+                        clearResolved -> "Cleared resolved alerts."
+                        resolveAll -> "All alerts marked resolved."
+                        else -> "Alert marked resolved."
+                    },
+                )
+                refreshAdminSummary(silent = true)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isMutating = false,
+                    errorMessage = "Alert update failed: ${e.localizedMessage ?: "Network error"}",
+                )
+            }
+        }
+    }
+
+    fun runLiveSelfTest() {
+        _state.value = _state.value.copy(
+            selfTest = SelfTestResult(running = true),
+            statusMessage = null,
+            errorMessage = null,
+        )
+        scope.launch {
+            var workerOk = false
+            var workerDetail = "Unreachable"
+            runCatching {
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/health",
+                    method = "GET",
+                    bodyJson = null,
+                    bearerToken = null,
+                )
+                if (code in 200..299) {
+                    val cfg = JSONObject(body).optJSONObject("configured")
+                    val kv = cfg?.optBoolean("kv", false) == true
+                    val wh = cfg?.optBoolean("webhookSecret", false) == true
+                    val rz = cfg?.optBoolean("razorpayApi", false) == true
+                    workerOk = kv && wh && rz
+                    workerDetail = if (workerOk) {
+                        "OK (KV, Webhook & Razorpay active)"
+                    } else {
+                        "Missing: ${listOfNotNull("KV".takeIf { !kv }, "Webhook".takeIf { !wh }, "Razorpay".takeIf { !rz }).joinToString()}"
+                    }
+                } else {
+                    workerDetail = "HTTP $code"
+                }
+            }.onFailure { workerDetail = it.localizedMessage ?: "Network error" }
+
+            testLiveAppCheckToken(forceRefresh = true) { result ->
+                val ok = result.isSuccess
+                val detail = result.fold(
+                    onSuccess = { it },
+                    onFailure = { it.localizedMessage ?: "App Check failed" },
+                )
+                _state.value = _state.value.copy(
+                    selfTest = SelfTestResult(
+                        workerHealthy = workerOk,
+                        workerDetail = workerDetail,
+                        appCheckHealthy = ok,
+                        appCheckDetail = detail,
+                        running = false,
+                    ),
+                )
+                if (!workerOk) {
+                    reportIssue("Backend Health", workerDetail, "CRITICAL")
+                }
+                if (!ok) {
+                    reportIssue("App Check", detail, "CRITICAL")
+                }
+            }
+        }
+    }
+
+    fun sendTestAlert() {
+        recentIssueTimestamps.clear()
+        reportIssue(
+            feature = "Test Alert",
+            message = "Admin self-check alert triggered manually (safe to resolve).",
+            severity = "WARNING",
+        )
+        _state.value = _state.value.copy(statusMessage = "Test alert sent! Refreshing in 2 seconds...")
+        scope.launch {
+            kotlinx.coroutines.delay(1_800L)
+            refreshAdminSummary(silent = true)
+        }
+    }
+
+    fun clearMessage() {
+        _state.value = _state.value.copy(statusMessage = null, errorMessage = null)
+    }
+
+    private fun httpRequest(
+        urlStr: String,
+        method: String,
+        bodyJson: String?,
+        bearerToken: String?,
+    ): Pair<Int, String> {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                setRequestProperty("Accept", "application/json")
+                if (!bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+                if (bodyJson != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.let { BufferedReader(InputStreamReader(it)).readText() }.orEmpty()
+            return code to body
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun parseSummary(json: JSONObject): AdminSummary {
+        val statsObj = json.optJSONObject("stats") ?: JSONObject()
+        val healthObj = json.optJSONObject("health") ?: JSONObject()
+        val srcObj = json.optJSONObject("trafficSources") ?: JSONObject()
+        val alertsArr = json.optJSONArray("alerts")
+        val usersArr = json.optJSONArray("users")
+
+        val sourcesMap = buildMap<String, Int> {
+            val keys = srcObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                put(k, srcObj.optInt(k, 0))
+            }
+        }
+
+        val alerts = buildList {
+            if (alertsArr != null) {
+                for (i in 0 until alertsArr.length()) {
+                    val o = alertsArr.optJSONObject(i) ?: continue
+                    add(
+                        AdminAlertItem(
+                            id = o.optString("id"),
+                            feature = o.optString("feature", "App"),
+                            severity = o.optString("severity", "ERROR"),
+                            message = o.optString("message"),
+                            suggestedFix = o.optString("suggestedFix"),
+                            count = o.optInt("count", 1),
+                            firstSeenMs = o.optLong("firstSeenMs", 0L),
+                            lastSeenMs = o.optLong("lastSeenMs", 0L),
+                            appVersion = o.optString("appVersion"),
+                            lastUserEmail = o.optString("lastUserEmail"),
+                            resolved = o.optBoolean("resolved", false),
+                        )
+                    )
+                }
+            }
+        }
+
+        val users = buildList {
+            if (usersArr != null) {
+                for (i in 0 until usersArr.length()) {
+                    val o = usersArr.optJSONObject(i) ?: continue
+                    add(
+                        AdminUserEntry(
+                            email = o.optString("email"),
+                            displayName = o.optString("displayName"),
+                            source = o.optString("source", "unknown"),
+                            appVersion = o.optString("appVersion"),
+                            status = o.optString("status", "NO_PAYMENT"),
+                            plan = o.optString("plan", "Not Paid"),
+                            expiresAtMs = o.optLong("expiresAtMs", 0L),
+                            lastSeenMs = o.optLong("lastSeenMs", 0L),
+                            paymentId = o.optString("paymentId"),
+                        )
+                    )
+                }
+            }
+        }
+
+        return AdminSummary(
+            generatedAtMs = json.optLong("generatedAtMs", 0L),
+            stats = AdminStats(
+                totalUsers = statsObj.optInt("totalUsers", 0),
+                activePaidTotal = statsObj.optInt("activePaidTotal", 0),
+                trialActiveCount = statsObj.optInt("trialActiveCount", 0),
+                trialExpiredChurnedCount = statsObj.optInt("trialExpiredChurnedCount", 0),
+                monthlyPaidCount = statsObj.optInt("monthlyPaidCount", 0),
+                neverPaidCount = statsObj.optInt("neverPaidCount", 0),
+                revokedCount = statsObj.optInt("revokedCount", 0),
+                estimatedRevenueInr = statsObj.optInt("estimatedRevenueInr", 0),
+            ),
+            trafficSources = sourcesMap,
+            health = AdminHealth(
+                kv = healthObj.optBoolean("kv", false),
+                webhookSecret = healthObj.optBoolean("webhookSecret", false),
+                razorpayApi = healthObj.optBoolean("razorpayApi", false),
+                allHealthy = healthObj.optBoolean("allHealthy", false),
+                checkedAtMs = healthObj.optLong("checkedAtMs", 0L),
+            ),
+            unresolvedAlertCount = json.optInt("unresolvedAlertCount", 0),
+            alerts = alerts,
+            users = users,
+        )
+    }
+}
