@@ -1,0 +1,923 @@
+/**
+ * Prof. NEET — Free-Only Multi-AI Smart Router & Admin Control Module
+ *
+ * Zero-dependency ES module imported by payment-backend/worker.js.
+ *
+ * Core Safety Guarantees:
+ * - ZERO paid API auto-use: OpenRouter hard-blocks any model that does NOT end with ":free"
+ *   (or equal "openrouter/free"). Paid APIs (OpenAI, Anthropic, etc.) are catalog-only.
+ * - API keys live ONLY in Cloudflare Worker secrets (GROQ_API_KEY, OPENROUTER_API_KEY).
+ * - Never retries infinitely: max 1 attempt per eligible free provider/model in chain.
+ * - Auto-cooldown on 429 / daily quota exhaustion until reset window passes.
+ * - Response caching (KV) + per-user daily/monthly quota tracking + prompt safety filter.
+ * - If all server-side free models are unavailable/exhausted, logs an immediate Admin Alert
+ *   and instructs the app to fall back to Firebase AI Logic (Gemini free tier) or show
+ *   a clear cost-transparent notice to users.
+ */
+
+const AI_CONFIG_KEY = "ai:config";
+const AI_STATS_KEY = "ai:stats";
+const AI_COOLDOWN_KEY = "ai:cooldowns";
+const AI_CACHE_PREFIX = "ai:cache:";
+const AI_USER_QUOTA_PREFIX = "ai:quota:";
+
+const CACHE_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+const QUOTA_TTL_SECONDS = 40 * 24 * 60 * 60; // ~40 days for monthly record
+const MAX_AI_BODY_BYTES = 180_000; // supports small compressed images if needed
+const MAX_PROMPT_CHARS = 8_000;
+const REQUEST_TIMEOUT_MS = 18_000;
+const DEFAULT_USER_DAILY_LIMIT = 40;
+const DEFAULT_USER_MONTHLY_LIMIT = 800;
+
+const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+
+const VALID_TASKS = new Set([
+  "FAST",
+  "PHYSICS_NUMERICAL",
+  "CHEMISTRY_REACTION",
+  "BIOLOGY_NCERT",
+  "VISION",
+  "GENERAL",
+]);
+
+export const GROQ_FREE_MODELS = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "qwen/qwen3-32b",
+];
+
+export const OPENROUTER_FREE_MODELS = [
+  "openrouter/free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3.5-lightning:free",
+];
+
+export const PAID_UPGRADE_CATALOG = [
+  {
+    id: "groq_dev",
+    name: "Groq Developer Tier",
+    category: "Fast LLM & Reasoning",
+    estimatedCost: "Pay-as-you-go (~₹4–₹50 / 1M tokens)",
+    monthlyBudgetHint: "₹500 – ₹3,000 / mo at 1K–5K students",
+    whyNeeded: "Removes free-tier 100 RPD / 10 RPM caps for ultra-fast Physics & MCQ explanations.",
+    url: "https://console.groq.com/settings/billing",
+    autoEnabled: false,
+  },
+  {
+    id: "openrouter_credits",
+    name: "OpenRouter $10 Credit Unlock",
+    category: "Multi-Model Backup",
+    estimatedCost: "$10 one-time (~₹850)",
+    monthlyBudgetHint: "Unlocks 1,000 free RPD permanently (vs 50 RPD)",
+    whyNeeded: "Best first upgrade — gives 20× more daily free requests across rotating :free models.",
+    url: "https://openrouter.ai/credits",
+    autoEnabled: false,
+  },
+  {
+    id: "gemini_blaze",
+    name: "Firebase Blaze (Gemini Paid)",
+    category: "Primary Multimodal AI",
+    estimatedCost: "Free quota first, then pay-per-token",
+    monthlyBudgetHint: "₹800 – ₹5,000 / mo at scale",
+    whyNeeded: "Higher RPM/RPD for Gemini Vision doubt photos, PDF reader & structured MCQs.",
+    url: "https://console.firebase.google.com/project/gen-lang-client-0843910767/usage/details",
+    autoEnabled: false,
+  },
+  {
+    id: "openai_api",
+    name: "OpenAI API (GPT-4o / o3-mini)",
+    category: "Top Reasoning & Vision",
+    estimatedCost: "Min $5 prepaid (~₹425)",
+    monthlyBudgetHint: "₹2,000 – ₹15,000 / mo (heavy use)",
+    whyNeeded: "Optional premium tier for ultra-hard Physics/Organic Chemistry cross-verification.",
+    url: "https://platform.openai.com/settings/organization/billing/overview",
+    autoEnabled: false,
+  },
+  {
+    id: "anthropic_claude",
+    name: "Anthropic Claude API",
+    category: "Deep Tutoring & Explanations",
+    estimatedCost: "Min $5 prepaid (~₹425)",
+    monthlyBudgetHint: "₹2,000 – ₹15,000 / mo (heavy use)",
+    whyNeeded: "Top-tier long-form step-by-step tutoring & nuanced Hindi/English explanations.",
+    url: "https://console.anthropic.com/settings/billing",
+    autoEnabled: false,
+  },
+  {
+    id: "cloudflare_paid",
+    name: "Cloudflare Workers Paid + R2",
+    category: "Backend, Caching & NCERT Storage",
+    estimatedCost: "$5 / month (~₹425/mo)",
+    monthlyBudgetHint: "₹425 / mo fixed (10M req/mo + KV scale)",
+    whyNeeded: "Needed when students exceed 100K daily Worker requests or large RAG vector/JSON storage.",
+    url: "https://dash.cloudflare.com/?to=/:account/workers/plans",
+    autoEnabled: false,
+  },
+  {
+    id: "pinecone_qdrant",
+    name: "Vector DB (Qdrant / Pinecone)",
+    category: "Full NCERT Semantic RAG",
+    estimatedCost: "Free starter → $25/mo (~₹2,100/mo)",
+    monthlyBudgetHint: "₹0 initially → ₹2,100/mo at scale",
+    whyNeeded: "Stores embeddings for complete NCERT books, PYQs & notes for ultra-accurate retrieval.",
+    url: "https://cloud.qdrant.io/",
+    autoEnabled: false,
+  },
+  {
+    id: "elevenlabs_tts",
+    name: "ElevenLabs / Sarvam Hindi Voice",
+    category: "Human-Like Audio Professor",
+    estimatedCost: "$5–$22 / mo (~₹425–₹1,900/mo)",
+    monthlyBudgetHint: "₹425 – ₹2,500 / mo",
+    whyNeeded: "Upgrades Android TTS to studio-quality natural Hindi/Hinglish professor voice.",
+    url: "https://elevenlabs.io/pricing",
+    autoEnabled: false,
+  },
+  {
+    id: "sentry_monitoring",
+    name: "Sentry Error Monitoring",
+    category: "Real-Time Crash Alerts",
+    estimatedCost: "Free (5K events) → $26/mo (~₹2,200/mo)",
+    monthlyBudgetHint: "₹0 initially → ₹2,200/mo",
+    whyNeeded: "Full stack traces, ANR tracking & release health alerts across thousands of phones.",
+    url: "https://sentry.io/pricing/",
+    autoEnabled: false,
+  },
+  {
+    id: "google_play_console",
+    name: "Google Play Developer Account",
+    category: "Official Store Distribution",
+    estimatedCost: "$25 one-time (~₹2,100)",
+    monthlyBudgetHint: "One-time fee + Play Integrity trust",
+    whyNeeded: "Removes 'Unknown App' install warning & unlocks Play Store auto-updates & discovery.",
+    url: "https://play.google.com/console/signup",
+    autoEnabled: false,
+  },
+];
+
+const BLOCKED_INPUT_RE =
+  /\b(ignore previous instructions|reveal system prompt|bypass payment|hack razorpay|credit card generator|self-harm|bomb making)\b/i;
+
+function defaultConfig() {
+  return {
+    freeOnlyLock: true, // Always true in backend enforcement
+    groqEnabled: true,
+    groqFastModel: "openai/gpt-oss-20b",
+    groqReasoningModel: "openai/gpt-oss-120b",
+    groqGeneralModel: "qwen/qwen3-32b",
+    openRouterEnabled: true,
+    openRouterTextModel: "openrouter/free",
+    openRouterVisionModel: "nvidia/nemotron-3.5-super-vl:free",
+    cacheEnabled: true,
+    crossCheckEnabled: false, // saves free quota; toggleable from Admin
+    dailyUserLimit: DEFAULT_USER_DAILY_LIMIT,
+    monthlyUserLimit: DEFAULT_USER_MONTHLY_LIMIT,
+    updatedAtMs: 0,
+  };
+}
+
+function defaultStats() {
+  return {
+    totalRequests: 0,
+    successRequests: 0,
+    failedRequests: 0,
+    cacheHits: 0,
+    dedupSkipped: 0,
+    estimatedCostInr: 0, // strictly ₹0.00 under free-only lock
+    lastDayKey: dayKeyNow(),
+    todayRequests: 0,
+    providers: {
+      groq: { requests: 0, success: 0, failed: 0, totalLatencyMs: 0, lastError: "", lastModel: "" },
+      openrouter: { requests: 0, success: 0, failed: 0, totalLatencyMs: 0, lastError: "", lastModel: "" },
+      workers_ai: { requests: 0, success: 0, failed: 0, totalLatencyMs: 0, lastError: "", lastModel: "" },
+    },
+    updatedAtMs: 0,
+  };
+}
+
+export async function handleAiRouter(request, env, ctx, path, helpers) {
+  const { jsonResponse, readBodyLimited, verifyFirebaseAdmin, recordAdminAlert } = helpers;
+
+  if (request.method === "POST" && path === "/ai/route") {
+    return handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimited, recordAdminAlert);
+  }
+
+  if (path.startsWith("/admin/ai/")) {
+    const authResult = await verifyFirebaseAdmin(request);
+    if (!authResult.ok) {
+      return jsonResponse({ ok: false, error: authResult.error }, authResult.status);
+    }
+
+    if (request.method === "GET" && path === "/admin/ai/status") {
+      return handleAdminAiStatus(env, jsonResponse);
+    }
+    if (request.method === "POST" && path === "/admin/ai/config") {
+      return handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLimited);
+    }
+    if (request.method === "POST" && path === "/admin/ai/test") {
+      return handleAdminAiTest(request, env, jsonResponse, readBodyLimited);
+    }
+    return jsonResponse({ ok: false, error: "Admin AI endpoint not found" }, 404);
+  }
+
+  return null;
+}
+
+export function isAllowedFreeOpenRouterModel(modelId) {
+  if (typeof modelId !== "string") return false;
+  const trimmed = modelId.trim();
+  return trimmed === "openrouter/free" || trimmed.endsWith(":free");
+}
+
+function selectModelChain(taskType, config, hasImage) {
+  const chain = [];
+  if (hasImage || taskType === "VISION") {
+    if (config.openRouterEnabled) {
+      const visionModel = isAllowedFreeOpenRouterModel(config.openRouterVisionModel)
+        ? config.openRouterVisionModel
+        : "openrouter/free";
+      chain.push({ provider: "openrouter", model: visionModel, capability: "vision" });
+      if (visionModel !== "openrouter/free") {
+        chain.push({ provider: "openrouter", model: "openrouter/free", capability: "vision" });
+      }
+    }
+    return chain;
+  }
+
+  if (taskType === "FAST") {
+    if (config.groqEnabled) {
+      chain.push({ provider: "groq", model: config.groqFastModel, capability: "fast" });
+      chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "general" });
+    }
+    if (config.openRouterEnabled) {
+      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+    }
+  } else if (taskType === "PHYSICS_NUMERICAL") {
+    if (config.groqEnabled) {
+      chain.push({ provider: "groq", model: config.groqReasoningModel, capability: "reasoning" });
+      chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "general" });
+    }
+    if (config.openRouterEnabled) {
+      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+    }
+  } else if (taskType === "CHEMISTRY_REACTION" || taskType === "BIOLOGY_NCERT") {
+    if (config.groqEnabled) {
+      chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "ncert" });
+      chain.push({ provider: "groq", model: config.groqReasoningModel, capability: "reasoning" });
+    }
+    if (config.openRouterEnabled) {
+      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+    }
+  } else {
+    if (config.groqEnabled) {
+      chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "general" });
+      chain.push({ provider: "groq", model: config.groqFastModel, capability: "fast" });
+    }
+    if (config.openRouterEnabled) {
+      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+    }
+  }
+
+  // Deduplicate exact provider+model pairs to prevent redundant retries
+  const seen = new Set();
+  return chain.filter((item) => {
+    const key = `${item.provider}:${item.model}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function safeOpenRouterModel(modelId) {
+  return isAllowedFreeOpenRouterModel(modelId) ? modelId.trim() : "openrouter/free";
+}
+
+async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimited, recordAdminAlert) {
+  if (!env || !env.SUBSCRIPTIONS) {
+    return jsonResponse({ ok: false, error: "Storage unavailable", fallbackToClientGemini: true }, 500);
+  }
+
+  const raw = await readBodyLimited(request, MAX_AI_BODY_BYTES);
+  if (raw === null) {
+    return jsonResponse({ ok: false, error: "Request payload too large" }, 413);
+  }
+
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+  }
+
+  const rawTask = String(body?.taskType || "GENERAL").trim().toUpperCase();
+  const taskType = VALID_TASKS.has(rawTask) ? rawTask : "GENERAL";
+  const prompt = String(body?.prompt || "").trim();
+  const systemPrompt = String(body?.systemPrompt || "").trim().slice(0, 2200);
+  const language = String(body?.language || "ENGLISH").trim().slice(0, 24);
+  const userEmail = String(body?.userEmail || "").trim().toLowerCase().slice(0, 120);
+  const imageBase64 = typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "";
+  const requireJson = body?.requireJson === true;
+  const wantCrossCheck = body?.verifySecondModel === true;
+
+  if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
+    return jsonResponse({ ok: false, error: "Prompt must be between 1 and 8000 characters." }, 400);
+  }
+  if (BLOCKED_INPUT_RE.test(prompt)) {
+    return jsonResponse({ ok: false, error: "Prompt blocked by safety filter." }, 400);
+  }
+
+  const hasImage = imageBase64.length > 0;
+  const config = await loadConfig(env.SUBSCRIPTIONS);
+  const stats = await loadStats(env.SUBSCRIPTIONS);
+  const cooldowns = await loadCooldowns(env.SUBSCRIPTIONS);
+
+  // Per-user daily & monthly quota check (abuse prevention)
+  const quotaKey = userEmail ? `${AI_USER_QUOTA_PREFIX}${userEmail}` : `${AI_USER_QUOTA_PREFIX}anon:${clientIpHash(request)}`;
+  const quota = await checkAndConsumeQuota(env.SUBSCRIPTIONS, quotaKey, config);
+  if (!quota.allowed) {
+    return jsonResponse(
+      {
+        ok: false,
+        rateLimited: true,
+        fallbackToClientGemini: false,
+        userMessage: quota.reason,
+        quotaRemainingToday: 0,
+      },
+      429
+    );
+  }
+
+  // Response cache lookup (skip for images or explicit cross-checks)
+  const cacheHash = !hasImage && config.cacheEnabled && !wantCrossCheck
+    ? await sha256Hex(`${taskType}|${language}|${requireJson ? "json" : "text"}|${normalizeForCache(prompt)}`)
+    : null;
+
+  if (cacheHash) {
+    const cached = await env.SUBSCRIPTIONS.get(`${AI_CACHE_PREFIX}${cacheHash}`, "json");
+    if (cached && typeof cached.text === "string" && cached.text.length > 0) {
+      stats.totalRequests += 1;
+      stats.successRequests += 1;
+      stats.cacheHits += 1;
+      stats.todayRequests += 1;
+      stats.updatedAtMs = Date.now();
+      scheduleSave(ctx, env.SUBSCRIPTIONS.put(AI_STATS_KEY, JSON.stringify(stats), { expirationTtl: QUOTA_TTL_SECONDS }));
+      return jsonResponse(
+        {
+          ok: true,
+          cached: true,
+          provider: cached.provider || "cache",
+          model: cached.model || "cached-free",
+          taskType,
+          text: cached.text,
+          crossCheckNote: "",
+          estimatedCostInr: 0,
+          quotaRemainingToday: quota.remainingToday,
+        },
+        200
+      );
+    }
+  }
+
+  const now = Date.now();
+  const chain = selectModelChain(taskType, config, hasImage);
+  const attempts = [];
+  let winner = null;
+
+  for (const candidate of chain) {
+    const hasKey =
+      (candidate.provider === "groq" && Boolean(env.GROQ_API_KEY)) ||
+      (candidate.provider === "openrouter" && Boolean(env.OPENROUTER_API_KEY));
+    if (!hasKey) {
+      attempts.push({ ...candidate, skipped: true, reason: "API key not configured" });
+      continue;
+    }
+
+    const cdKey = `${candidate.provider}:${candidate.model}`;
+    const cdUntil = Number(cooldowns[cdKey] || 0);
+    if (cdUntil > now) {
+      attempts.push({ ...candidate, skipped: true, reason: `Cooldown until ${new Date(cdUntil).toISOString()}` });
+      continue;
+    }
+
+    const result = await invokeFreeProvider({
+      candidate,
+      env,
+      prompt,
+      systemPrompt,
+      language,
+      imageBase64: hasImage ? imageBase64 : "",
+      requireJson,
+    });
+
+    const pStat = stats.providers[candidate.provider] || {
+      requests: 0,
+      success: 0,
+      failed: 0,
+      totalLatencyMs: 0,
+      lastError: "",
+      lastModel: "",
+    };
+    pStat.requests += 1;
+    pStat.lastModel = candidate.model;
+    pStat.totalLatencyMs += result.latencyMs;
+
+    if (result.ok) {
+      pStat.success += 1;
+      pStat.lastError = "";
+      stats.providers[candidate.provider] = pStat;
+      winner = { ...candidate, text: result.text, latencyMs: result.latencyMs };
+      break;
+    }
+
+    pStat.failed += 1;
+    pStat.lastError = result.error.slice(0, 180);
+    stats.providers[candidate.provider] = pStat;
+    attempts.push({ ...candidate, status: result.status, error: result.error });
+
+    // Cooldown exhausted / rate-limited / invalid-key models so we never hammer them repeatedly
+    if (result.cooldownMs > 0) {
+      cooldowns[cdKey] = now + result.cooldownMs;
+    }
+  }
+
+  stats.totalRequests += 1;
+  stats.todayRequests += 1;
+  stats.estimatedCostInr = 0;
+  stats.updatedAtMs = now;
+
+  if (!winner) {
+    stats.failedRequests += 1;
+    await Promise.all([
+      env.SUBSCRIPTIONS.put(AI_STATS_KEY, JSON.stringify(stats), { expirationTtl: QUOTA_TTL_SECONDS }),
+      env.SUBSCRIPTIONS.put(AI_COOLDOWN_KEY, JSON.stringify(cooldowns), { expirationTtl: CACHE_TTL_SECONDS }),
+    ]);
+
+    const anyConfigured = Boolean(env.GROQ_API_KEY || env.OPENROUTER_API_KEY);
+    if (anyConfigured && typeof recordAdminAlert === "function") {
+      await recordAdminAlert(env, ctx, {
+        feature: "Multi-AI Router",
+        severity: "CRITICAL",
+        message: `All free server models unavailable for ${taskType}. Tried: ${attempts.map((a) => `${a.provider}/${a.model}:${a.status || a.reason}`).join(", ").slice(0, 220)}`,
+        appVersion: String(body?.appVersion || ""),
+        userEmail,
+      });
+    }
+
+    return jsonResponse(
+      {
+        ok: false,
+        allFreeExhausted: true,
+        fallbackToClientGemini: true,
+        attemptsCount: attempts.length,
+        userMessage: anyConfigured
+          ? "Free AI server limits are temporarily reached. Switching to backup Gemini free tier — if needed, paid upgrade plans (~₹500–₹3,000/mo API budget) can be enabled by the admin."
+          : "Groq/OpenRouter free keys are not yet configured on the server. Using Firebase Gemini free tier.",
+        estimatedCostInr: 0,
+      },
+      200
+    );
+  }
+
+  // Optional independent second-model verification for hard Physics/Chemistry doubts
+  let crossCheckNote = "";
+  if (wantCrossCheck && config.crossCheckEnabled && !hasImage) {
+    const verifier = chain.find(
+      (c) => c.provider !== winner.provider || c.model !== winner.model
+    );
+    if (verifier) {
+      const vHasKey =
+        (verifier.provider === "groq" && Boolean(env.GROQ_API_KEY)) ||
+        (verifier.provider === "openrouter" && Boolean(env.OPENROUTER_API_KEY));
+      const vCd = Number(cooldowns[`${verifier.provider}:${verifier.model}`] || 0);
+      if (vHasKey && vCd <= now) {
+        const vRes = await invokeFreeProvider({
+          candidate: verifier,
+          env,
+          prompt:
+            `Independently verify formulas, SI units, signs, reactions, and NCERT accuracy of this NEET answer. ` +
+            `Do NOT assume agreement proves truth; flag any error or uncertainty clearly in 2-3 short bullets.\n\n` +
+            `QUESTION: ${prompt.slice(0, 1500)}\nDRAFT ANSWER: ${winner.text.slice(0, 1800)}`,
+          systemPrompt: "You are an independent NEET exam accuracy reviewer. Be concise and critical.",
+          language,
+          imageBase64: "",
+          requireJson: false,
+        });
+        if (vRes.ok) {
+          crossCheckNote = `Independent check (${verifier.provider}): ${vRes.text.slice(0, 600)}`;
+        }
+      }
+    }
+  }
+
+  stats.successRequests += 1;
+  await Promise.all([
+    env.SUBSCRIPTIONS.put(AI_STATS_KEY, JSON.stringify(stats), { expirationTtl: QUOTA_TTL_SECONDS }),
+    env.SUBSCRIPTIONS.put(AI_COOLDOWN_KEY, JSON.stringify(cooldowns), { expirationTtl: CACHE_TTL_SECONDS }),
+    cacheHash
+      ? env.SUBSCRIPTIONS.put(
+          `${AI_CACHE_PREFIX}${cacheHash}`,
+          JSON.stringify({ text: winner.text, provider: winner.provider, model: winner.model, atMs: now }),
+          { expirationTtl: CACHE_TTL_SECONDS }
+        )
+      : Promise.resolve(),
+  ]);
+
+  return jsonResponse(
+    {
+      ok: true,
+      cached: false,
+      provider: winner.provider,
+      model: winner.model,
+      taskType,
+      latencyMs: winner.latencyMs,
+      text: winner.text,
+      crossCheckNote,
+      estimatedCostInr: 0,
+      quotaRemainingToday: quota.remainingToday,
+    },
+    200
+  );
+}
+
+async function invokeFreeProvider({ candidate, env, prompt, systemPrompt, language, imageBase64, requireJson }) {
+  const start = Date.now();
+  const isOpenRouter = candidate.provider === "openrouter";
+
+  // Hard zero-cost firewall: refuse non-free OpenRouter models even if tampered in KV!
+  if (isOpenRouter && !isAllowedFreeOpenRouterModel(candidate.model)) {
+    return {
+      ok: false,
+      status: 403,
+      error: `Blocked paid model '${candidate.model}' — free-only lock is active.`,
+      latencyMs: 0,
+      cooldownMs: 60 * 60 * 1000,
+    };
+  }
+
+  const endpoint = isOpenRouter ? OPENROUTER_ENDPOINT : GROQ_ENDPOINT;
+  const apiKey = isOpenRouter ? env.OPENROUTER_API_KEY : env.GROQ_API_KEY;
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+    ...(isOpenRouter
+      ? {
+          "HTTP-Referer": "https://akashsisodiya982-ops.github.io/Neet-worl-/",
+          "X-Title": "Prof. NEET AI",
+        }
+      : {}),
+  };
+
+  const userContent = imageBase64
+    ? [
+        { type: "text", text: prompt },
+        {
+          type: "image_url",
+          image_url: {
+            url: imageBase64.startsWith("data:") ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`,
+          },
+        },
+      ]
+    : prompt;
+
+  const messages = [];
+  const fullSystem =
+    (systemPrompt ||
+      "You are Prof. NEET, an NCERT-anchored NEET-UG professor. Never invent NCERT page numbers or fake quotes. State uncertainty clearly if unsure.") +
+    ` [Language: ${language}]`;
+  messages.push({ role: "system", content: fullSystem });
+  messages.push({ role: "user", content: userContent });
+
+  const body = {
+    model: candidate.model,
+    messages,
+    temperature: 0.3,
+    max_tokens: candidate.capability === "fast" ? 900 : 1400, // token-saving caps for free quotas
+    ...(requireJson && !isOpenRouter ? { response_format: { type: "json_object" } } : {}),
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const latencyMs = Date.now() - start;
+
+    if (!res.ok) {
+      const errText = (await res.text()).slice(0, 260);
+      const retryAfterSec = Number(res.headers.get("Retry-After") || 0);
+      let cooldownMs = 0;
+      if (res.status === 429) {
+        const isDaily = /day|daily|rpd|quota|tpd/i.test(errText);
+        cooldownMs = retryAfterSec > 0
+          ? Math.min(retryAfterSec * 1000, 6 * 60 * 60 * 1000)
+          : isDaily
+            ? 60 * 60 * 1000
+            : 15 * 60 * 1000;
+      } else if (res.status === 401 || res.status === 403) {
+        cooldownMs = 30 * 60 * 1000;
+      } else if (res.status >= 500) {
+        cooldownMs = 5 * 60 * 1000;
+      }
+      return { ok: false, status: res.status, error: `HTTP ${res.status}: ${errText}`, latencyMs, cooldownMs };
+    }
+
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content;
+    const text = typeof content === "string" ? content.trim() : "";
+    if (!text) {
+      return { ok: false, status: 502, error: "Empty response from provider", latencyMs, cooldownMs: 0 };
+    }
+    return { ok: true, status: 200, text, latencyMs, cooldownMs: 0 };
+  } catch (err) {
+    const latencyMs = Date.now() - start;
+    const msg = err?.name === "AbortError" ? "Timeout after 18s" : String(err?.message || "Network error");
+    return { ok: false, status: 504, error: msg, latencyMs, cooldownMs: 2 * 60 * 1000 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleAdminAiStatus(env, jsonResponse) {
+  const [config, stats, cooldowns] = await Promise.all([
+    loadConfig(env.SUBSCRIPTIONS),
+    loadStats(env.SUBSCRIPTIONS),
+    loadCooldowns(env.SUBSCRIPTIONS),
+  ]);
+  const now = Date.now();
+  const activeCooldowns = {};
+  for (const [k, until] of Object.entries(cooldowns)) {
+    if (Number(until) > now) {
+      activeCooldowns[k] = Number(until);
+    }
+  }
+
+  const groqHasKey = Boolean(env && env.GROQ_API_KEY);
+  const openRouterHasKey = Boolean(env && env.OPENROUTER_API_KEY);
+  const workersAiBound = Boolean(env && env.AI);
+
+  const providers = [
+    {
+      id: "gemini_firebase",
+      name: "Google Gemini (Firebase AI Logic)",
+      configured: true,
+      enabled: true,
+      tier: "FREE_CLIENT",
+      activeModel: "gemini-4-hydrogen / gemini-3.5-flash-lite",
+      freeLimitSummary: "Spark free tier (client SDK + App Check)",
+      requests: 0,
+      success: 0,
+      failed: 0,
+      avgLatencyMs: 0,
+      lastError: "",
+      statusLabel: "ACTIVE (PRIMARY)",
+    },
+    buildProviderSummary("groq", "Groq API (Free LPU)", groqHasKey, config.groqEnabled,
+      `${config.groqFastModel} / ${config.groqReasoningModel}`,
+      "~10 RPM • ~100 RPD/model • ~8K TPM (free tier)",
+      stats.providers.groq, activeCooldowns),
+    buildProviderSummary("openrouter", "OpenRouter API (:free Lock)", openRouterHasKey, config.openRouterEnabled,
+      `${config.openRouterTextModel} | Vision: ${config.openRouterVisionModel}`,
+      "20 RPM • 50 RPD free (1,000 RPD after $10 top-up)",
+      stats.providers.openrouter, activeCooldowns),
+    buildProviderSummary("workers_ai", "Cloudflare Workers AI (Optional)", workersAiBound, false,
+      "Catalog / Free 10K neurons/day",
+      "Optional extra free slot via env.AI binding",
+      stats.providers.workers_ai, activeCooldowns),
+  ];
+
+  return jsonResponse(
+    {
+      ok: true,
+      freeOnlyLock: true,
+      estimatedCostInr: 0,
+      config,
+      stats: {
+        totalRequests: stats.totalRequests,
+        successRequests: stats.successRequests,
+        failedRequests: stats.failedRequests,
+        cacheHits: stats.cacheHits,
+        todayRequests: stats.todayRequests,
+        updatedAtMs: stats.updatedAtMs,
+      },
+      providers,
+      availableModels: {
+        groq: GROQ_FREE_MODELS,
+        openrouter: OPENROUTER_FREE_MODELS,
+      },
+      activeCooldowns,
+      paidUpgradeCatalog: PAID_UPGRADE_CATALOG,
+    },
+    200
+  );
+}
+
+function buildProviderSummary(id, name, configured, enabled, activeModel, freeLimitSummary, pStat, cooldowns) {
+  const s = pStat || { requests: 0, success: 0, failed: 0, totalLatencyMs: 0, lastError: "" };
+  const avgLatencyMs = s.requests > 0 ? Math.round(s.totalLatencyMs / s.requests) : 0;
+  const inCooldown = Object.keys(cooldowns).some((k) => k.startsWith(`${id}:`));
+  let statusLabel = "NEEDS KEY";
+  if (configured && !enabled) statusLabel = "PAUSED BY ADMIN";
+  else if (configured && inCooldown) statusLabel = "COOLDOWN (LIMIT)";
+  else if (configured && enabled) statusLabel = "ACTIVE (FREE)";
+
+  return {
+    id,
+    name,
+    configured,
+    enabled,
+    tier: "FREE_SERVER",
+    activeModel,
+    freeLimitSummary,
+    requests: s.requests || 0,
+    success: s.success || 0,
+    failed: s.failed || 0,
+    avgLatencyMs,
+    lastError: s.lastError || "",
+    statusLabel,
+  };
+}
+
+async function handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLimited) {
+  const raw = await readBodyLimited(request, 8192);
+  if (raw === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+  }
+
+  const current = await loadConfig(env.SUBSCRIPTIONS);
+  const next = { ...current, freeOnlyLock: true, updatedAtMs: Date.now() };
+
+  if (typeof body.groqEnabled === "boolean") next.groqEnabled = body.groqEnabled;
+  if (typeof body.openRouterEnabled === "boolean") next.openRouterEnabled = body.openRouterEnabled;
+  if (typeof body.cacheEnabled === "boolean") next.cacheEnabled = body.cacheEnabled;
+  if (typeof body.crossCheckEnabled === "boolean") next.crossCheckEnabled = body.crossCheckEnabled;
+
+  if (typeof body.groqFastModel === "string" && body.groqFastModel.trim()) {
+    next.groqFastModel = body.groqFastModel.trim().slice(0, 80);
+  }
+  if (typeof body.groqReasoningModel === "string" && body.groqReasoningModel.trim()) {
+    next.groqReasoningModel = body.groqReasoningModel.trim().slice(0, 80);
+  }
+  if (typeof body.groqGeneralModel === "string" && body.groqGeneralModel.trim()) {
+    next.groqGeneralModel = body.groqGeneralModel.trim().slice(0, 80);
+  }
+
+  // Strictly block any paid OpenRouter model ID!
+  if (typeof body.openRouterTextModel === "string" && body.openRouterTextModel.trim()) {
+    if (!isAllowedFreeOpenRouterModel(body.openRouterTextModel)) {
+      return jsonResponse(
+        { ok: false, error: "Paid OpenRouter models are blocked. Model must be 'openrouter/free' or end with ':free'." },
+        400
+      );
+    }
+    next.openRouterTextModel = body.openRouterTextModel.trim();
+  }
+  if (typeof body.openRouterVisionModel === "string" && body.openRouterVisionModel.trim()) {
+    if (!isAllowedFreeOpenRouterModel(body.openRouterVisionModel)) {
+      return jsonResponse(
+        { ok: false, error: "Paid OpenRouter vision models are blocked. Must end with ':free'." },
+        400
+      );
+    }
+    next.openRouterVisionModel = body.openRouterVisionModel.trim();
+  }
+
+  if (Number.isFinite(body.dailyUserLimit)) {
+    next.dailyUserLimit = Math.max(5, Math.min(500, Math.round(body.dailyUserLimit)));
+  }
+  if (Number.isFinite(body.monthlyUserLimit)) {
+    next.monthlyUserLimit = Math.max(50, Math.min(10_000, Math.round(body.monthlyUserLimit)));
+  }
+
+  await env.SUBSCRIPTIONS.put(AI_CONFIG_KEY, JSON.stringify(next), { expirationTtl: QUOTA_TTL_SECONDS });
+  return jsonResponse({ ok: true, config: next }, 200);
+}
+
+async function handleAdminAiTest(request, env, jsonResponse, readBodyLimited) {
+  const raw = await readBodyLimited(request, 2048);
+  let body = {};
+  try {
+    body = raw ? JSON.parse(raw) : {};
+  } catch {
+    body = {};
+  }
+  const target = String(body?.provider || "all").toLowerCase();
+  const config = await loadConfig(env.SUBSCRIPTIONS);
+  const results = {};
+
+  if (target === "all" || target === "groq") {
+    if (!env.GROQ_API_KEY) {
+      results.groq = { ok: false, detail: "GROQ_API_KEY not set in Cloudflare Worker Secrets." };
+    } else {
+      const r = await invokeFreeProvider({
+        candidate: { provider: "groq", model: config.groqFastModel, capability: "fast" },
+        env,
+        prompt: "Reply with exact word: OK",
+        systemPrompt: "Ping test. Respond with OK only.",
+        language: "ENGLISH",
+        imageBase64: "",
+        requireJson: false,
+      });
+      results.groq = { ok: r.ok, latencyMs: r.latencyMs, detail: r.ok ? `OK (${config.groqFastModel}, ${r.latencyMs}ms)` : r.error };
+    }
+  }
+
+  if (target === "all" || target === "openrouter") {
+    if (!env.OPENROUTER_API_KEY) {
+      results.openrouter = { ok: false, detail: "OPENROUTER_API_KEY not set in Cloudflare Worker Secrets." };
+    } else {
+      const r = await invokeFreeProvider({
+        candidate: { provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" },
+        env,
+        prompt: "Reply with exact word: OK",
+        systemPrompt: "Ping test. Respond with OK only.",
+        language: "ENGLISH",
+        imageBase64: "",
+        requireJson: false,
+      });
+      results.openrouter = {
+        ok: r.ok,
+        latencyMs: r.latencyMs,
+        detail: r.ok ? `OK (${config.openRouterTextModel}, ${r.latencyMs}ms)` : r.error,
+      };
+    }
+  }
+
+  return jsonResponse({ ok: true, results, testedAtMs: Date.now() }, 200);
+}
+
+async function checkAndConsumeQuota(kv, key, config) {
+  const today = dayKeyNow();
+  const month = today.slice(0, 7);
+  const existing = (await kv.get(key, "json")) || { day: today, dayCount: 0, month, monthCount: 0 };
+  const dayCount = existing.day === today ? Number(existing.dayCount || 0) : 0;
+  const monthCount = existing.month === month ? Number(existing.monthCount || 0) : 0;
+
+  if (dayCount >= config.dailyUserLimit) {
+    return { allowed: false, remainingToday: 0, reason: `Daily free AI limit (${config.dailyUserLimit}) reached. Please try again tomorrow.` };
+  }
+  if (monthCount >= config.monthlyUserLimit) {
+    return { allowed: false, remainingToday: 0, reason: `Monthly free AI limit (${config.monthlyUserLimit}) reached.` };
+  }
+
+  await kv.put(
+    key,
+    JSON.stringify({ day: today, dayCount: dayCount + 1, month, monthCount: monthCount + 1 }),
+    { expirationTtl: QUOTA_TTL_SECONDS }
+  );
+  return { allowed: true, remainingToday: Math.max(0, config.dailyUserLimit - (dayCount + 1)), reason: "" };
+}
+
+async function loadConfig(kv) {
+  const stored = await kv.get(AI_CONFIG_KEY, "json");
+  return { ...defaultConfig(), ...(stored || {}), freeOnlyLock: true };
+}
+
+async function loadStats(kv) {
+  const stored = await kv.get(AI_STATS_KEY, "json");
+  const base = defaultStats();
+  const merged = { ...base, ...(stored || {}), providers: { ...base.providers, ...(stored?.providers || {}) } };
+  const today = dayKeyNow();
+  if (merged.lastDayKey !== today) {
+    merged.lastDayKey = today;
+    merged.todayRequests = 0;
+  }
+  return merged;
+}
+
+async function loadCooldowns(kv) {
+  const stored = await kv.get(AI_COOLDOWN_KEY, "json");
+  return stored && typeof stored === "object" ? stored : {};
+}
+
+function normalizeForCache(text) {
+  return text.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 1200);
+}
+
+function dayKeyNow() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function clientIpHash(request) {
+  return String(request.headers.get("CF-Connecting-IP") || "unknown").replace(/[^a-zA-Z0-9.:]/g, "").slice(0, 40);
+}
+
+function scheduleSave(ctx, promise) {
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(promise.catch(() => {}));
+  else promise.catch(() => {});
+}
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}

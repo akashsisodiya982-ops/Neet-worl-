@@ -63,12 +63,75 @@ data class SelfTestResult(
     val running: Boolean = false,
 )
 
+data class AiProviderStatus(
+    val id: String,
+    val name: String,
+    val configured: Boolean,
+    val enabled: Boolean,
+    val tier: String,
+    val activeModel: String,
+    val freeLimitSummary: String,
+    val requests: Int,
+    val success: Int,
+    val failed: Int,
+    val avgLatencyMs: Int,
+    val lastError: String,
+    val statusLabel: String,
+)
+
+data class AiRouterConfig(
+    val groqEnabled: Boolean = true,
+    val groqFastModel: String = "openai/gpt-oss-20b",
+    val groqReasoningModel: String = "openai/gpt-oss-120b",
+    val groqGeneralModel: String = "qwen/qwen3-32b",
+    val openRouterEnabled: Boolean = true,
+    val openRouterTextModel: String = "openrouter/free",
+    val openRouterVisionModel: String = "nvidia/nemotron-3.5-super-vl:free",
+    val cacheEnabled: Boolean = true,
+    val crossCheckEnabled: Boolean = false,
+    val dailyUserLimit: Int = 40,
+    val monthlyUserLimit: Int = 800,
+)
+
+data class AiRouterStats(
+    val totalRequests: Int = 0,
+    val successRequests: Int = 0,
+    val failedRequests: Int = 0,
+    val cacheHits: Int = 0,
+    val todayRequests: Int = 0,
+    val estimatedCostInr: Int = 0,
+)
+
+data class PaidUpgradeItem(
+    val id: String,
+    val name: String,
+    val category: String,
+    val estimatedCost: String,
+    val monthlyBudgetHint: String,
+    val whyNeeded: String,
+    val url: String,
+)
+
+data class AiManagementSnapshot(
+    val freeOnlyLock: Boolean = true,
+    val stats: AiRouterStats = AiRouterStats(),
+    val config: AiRouterConfig = AiRouterConfig(),
+    val providers: List<AiProviderStatus> = emptyList(),
+    val groqModels: List<String> = emptyList(),
+    val openRouterModels: List<String> = emptyList(),
+    val paidUpgradeCatalog: List<PaidUpgradeItem> = emptyList(),
+    val activeCooldownCount: Int = 0,
+    val lastTestDetail: String? = null,
+)
+
 data class AdminUiState(
     val isVerifiedAdmin: Boolean = false,
     val isLoading: Boolean = false,
     val isMutating: Boolean = false,
     val summary: AdminSummary? = null,
     val selfTest: SelfTestResult = SelfTestResult(),
+    val aiSnapshot: AiManagementSnapshot? = null,
+    val isAiLoading: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 ) {

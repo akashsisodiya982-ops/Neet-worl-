@@ -20,7 +20,8 @@
  *                     Response: { "active": true|false, "plan": "...", "expiresAtMs": <epochMs>, "message": "..." }
  */
 
-import { handleTelemetryOrAdmin } from "./admin.js";
+import { handleTelemetryOrAdmin, verifyFirebaseAdmin, recordAdminAlert } from "./admin.js";
+import { handleAiRouter } from "./ai-router.js";
 
 const EXPECTED_PACKAGE_NAME = "com.aistudio.profneet.kvrtxm";
 const TRIAL_MIN_PAISE = 1000; // ₹10
@@ -50,11 +51,22 @@ export default {
             kv: Boolean(env && env.SUBSCRIPTIONS),
             webhookSecret: Boolean(env && env.RAZORPAY_WEBHOOK_SECRET),
             razorpayApi: Boolean(env && env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
+            groqFreeAi: Boolean(env && env.GROQ_API_KEY),
+            openRouterFreeAi: Boolean(env && env.OPENROUTER_API_KEY),
+            freeOnlyAiLock: true,
           },
         },
         200
       );
     }
+
+    const aiResponse = await handleAiRouter(request, env, ctx, path, {
+      jsonResponse,
+      readBodyLimited,
+      verifyFirebaseAdmin,
+      recordAdminAlert,
+    });
+    if (aiResponse) return aiResponse;
 
     const adminResponse = await handleTelemetryOrAdmin(request, env, ctx, path, {
       jsonResponse,

@@ -918,6 +918,9 @@ fun ProfNeetApp() {
         AdminDashboardScreen(
             state = adminState,
             onRefresh = { AdminMonitor.refreshAdminSummary(silent = false) },
+            onRefreshAi = { AdminMonitor.refreshAiManagement(silent = false) },
+            onTestAi = { provider -> AdminMonitor.testAiProviders(provider) },
+            onUpdateAiConfig = { patch -> AdminMonitor.updateAiConfig(patch) },
             onRunSelfTest = { AdminMonitor.runLiveSelfTest() },
             onSendTestAlert = { AdminMonitor.sendTestAlert() },
             onManageUser = { id, action -> AdminMonitor.manageUser(id, action) },

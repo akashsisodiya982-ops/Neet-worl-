@@ -155,9 +155,27 @@ async function handleReportIssue(request, env, ctx, jsonResponse, readBodyLimite
     : "ERROR";
   const appVersion = cleanString(body?.appVersion, 24);
   const userEmail = normalizeEmail(body?.userEmail) || "";
-  const now = Date.now();
+  const savedAlert = await recordAdminAlert(env, ctx, {
+    feature,
+    severity,
+    message,
+    appVersion,
+    userEmail,
+  });
+  return jsonResponse({ ok: true, id: savedAlert.id }, 200);
+}
 
-  const fingerprint = `${feature.toLowerCase()}::${message
+export async function recordAdminAlert(env, ctx, { feature = "App", severity = "ERROR", message = "", appVersion = "", userEmail = "" } = {}) {
+  const now = Date.now();
+  const safeFeature = cleanString(feature, 60) || "App";
+  const safeMessage = cleanString(message, 320) || "Unknown issue";
+  const safeSeverity = ["CRITICAL", "ERROR", "WARNING"].includes(String(severity).toUpperCase())
+    ? String(severity).toUpperCase()
+    : "ERROR";
+  const safeVersion = cleanString(appVersion, 24);
+  const safeEmail = normalizeEmail(userEmail) || "";
+
+  const fingerprint = `${safeFeature.toLowerCase()}::${safeMessage
     .toLowerCase()
     .replace(/\d+/g, "#")
     .slice(0, 120)}`;
@@ -174,10 +192,10 @@ async function handleReportIssue(request, env, ctx, jsonResponse, readBodyLimite
       count: Number(prev.count || 1) + 1,
       lastSeenMs: now,
       resolved: false,
-      severity,
-      message,
-      appVersion: appVersion || prev.appVersion || "",
-      lastUserEmail: userEmail || prev.lastUserEmail || "",
+      severity: safeSeverity,
+      message: safeMessage,
+      appVersion: safeVersion || prev.appVersion || "",
+      lastUserEmail: safeEmail || prev.lastUserEmail || "",
     };
     alerts.splice(matchIdx, 1);
     alerts.unshift(savedAlert);
@@ -185,15 +203,15 @@ async function handleReportIssue(request, env, ctx, jsonResponse, readBodyLimite
     savedAlert = {
       id: `alt_${now}_${Math.random().toString(36).slice(2, 7)}`,
       fingerprint,
-      feature,
-      severity,
-      message,
-      suggestedFix: suggestFix(feature, message),
+      feature: safeFeature,
+      severity: safeSeverity,
+      message: safeMessage,
+      suggestedFix: suggestFix(safeFeature, safeMessage),
       count: 1,
       firstSeenMs: now,
       lastSeenMs: now,
-      appVersion,
-      lastUserEmail: userEmail,
+      appVersion: safeVersion,
+      lastUserEmail: safeEmail,
       resolved: false,
     };
     alerts.unshift(savedAlert);
@@ -211,13 +229,13 @@ async function handleReportIssue(request, env, ctx, jsonResponse, readBodyLimite
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          content: `[Prof. NEET ${severity}] ${feature}: ${message} (x${savedAlert.count}, v${appVersion || "?"})`,
+          content: `[Prof. NEET ${safeSeverity}] ${safeFeature}: ${safeMessage} (x${savedAlert.count}, v${safeVersion || "?"})`,
         }),
       }).catch(() => {})
     );
   }
 
-  return jsonResponse({ ok: true, id: savedAlert.id }, 200);
+  return savedAlert;
 }
 
 async function handleAdminSummary(env, jsonResponse) {
@@ -506,7 +524,7 @@ async function listAllKeys(kv, prefix, cap = 500) {
   return out;
 }
 
-async function verifyFirebaseAdmin(request) {
+export async function verifyFirebaseAdmin(request) {
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) {
     return { ok: false, status: 401, error: "Missing admin auth token" };
@@ -595,6 +613,9 @@ function suggestFix(feature, message) {
   }
   if (lower.includes("quota") || lower.includes("429") || lower.includes("limit")) {
     return "Firebase AI Logic quota limit check karein (Spark/Blaze usage).";
+  }
+  if (lower.includes("multi-ai") || lower.includes("groq") || lower.includes("openrouter")) {
+    return "Admin → AI tab kholen: Groq/OpenRouter free keys aur cooldown status check karein; tab tak Firebase Gemini free tier backup active hai.";
   }
   return "Error detail aur APK version check karke affected feature test karein.";
 }

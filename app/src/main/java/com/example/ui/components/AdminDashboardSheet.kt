@@ -75,7 +75,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val AdminTabs = listOf("Overview", "Users", "Alerts", "Controls")
+private val AdminTabs = listOf("Overview", "Users", "Alerts", "AI", "Controls")
 private val UserFilters = listOf(
     "ALL" to "All",
     "MONTHLY_ACTIVE" to "₹100 Paid",
@@ -88,6 +88,9 @@ private val UserFilters = listOf(
 fun AdminDashboardScreen(
     state: AdminUiState,
     onRefresh: () -> Unit,
+    onRefreshAi: () -> Unit = {},
+    onTestAi: (String) -> Unit = {},
+    onUpdateAiConfig: (Map<String, Any>) -> Unit = {},
     onRunSelfTest: () -> Unit,
     onSendTestAlert: () -> Unit,
     onManageUser: (String, String) -> Unit,
@@ -103,6 +106,7 @@ fun AdminDashboardScreen(
 
     LaunchedEffect(Unit) {
         onRefresh()
+        onRefreshAi()
     }
 
     val summary = state.summary
@@ -258,7 +262,16 @@ fun AdminDashboardScreen(
                             isMutating = state.isMutating,
                             onResolveAlert = onResolveAlert,
                         )
-                        3 -> controlsContent(
+                        3 -> aiManagementContent(
+                            state = state,
+                            onRefreshAi = onRefreshAi,
+                            onTestAi = onTestAi,
+                            onUpdateAiConfig = onUpdateAiConfig,
+                            onOpenUrl = { url ->
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            },
+                        )
+                        4 -> controlsContent(
                             manualEmail = manualEmail,
                             onEmailChange = { manualEmail = it },
                             isMutating = state.isMutating,

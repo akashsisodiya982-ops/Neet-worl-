@@ -436,6 +436,213 @@ object AdminMonitor {
         }
     }
 
+    fun refreshAiManagement(silent: Boolean = false) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        if (!isAdminEmail(currentUser.email)) return
+        if (!silent) {
+            _state.value = _state.value.copy(isAiLoading = true, errorMessage = null)
+        }
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Missing auth token.")
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/ai/status",
+                    method = "GET",
+                    bodyJson = null,
+                    bearerToken = token,
+                )
+                if (code !in 200..299) {
+                    if (!silent) {
+                        _state.value = _state.value.copy(
+                            isAiLoading = false,
+                            errorMessage = "AI status load failed (HTTP $code). Push payment-backend/ai-router.js to deploy.",
+                        )
+                    }
+                    return@launch
+                }
+                val snap = parseAiSnapshot(JSONObject(body))
+                _state.value = _state.value.copy(
+                    isAiLoading = false,
+                    aiSnapshot = snap,
+                )
+            } catch (e: Exception) {
+                if (!silent) {
+                    _state.value = _state.value.copy(
+                        isAiLoading = false,
+                        errorMessage = "AI status error: ${e.localizedMessage ?: "Network error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateAiConfig(patch: Map<String, Any>) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        if (!isAdminEmail(currentUser.email)) return
+        _state.value = _state.value.copy(isMutating = true, errorMessage = null, statusMessage = null)
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Missing auth token.")
+                val payload = JSONObject().apply {
+                    patch.forEach { (k, v) -> put(k, v) }
+                }
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/ai/config",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = token,
+                )
+                if (code !in 200..299) {
+                    val err = runCatching { JSONObject(body).optString("error") }.getOrDefault("HTTP $code")
+                    _state.value = _state.value.copy(isMutating = false, errorMessage = "Config update blocked: $err")
+                    return@launch
+                }
+                _state.value = _state.value.copy(isMutating = false, statusMessage = "AI router setting updated (Free-Only Lock ON).")
+                refreshAiManagement(silent = true)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isMutating = false,
+                    errorMessage = "Update failed: ${e.localizedMessage ?: "Network error"}",
+                )
+            }
+        }
+    }
+
+    fun testAiProviders(provider: String = "all") {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        if (!isAdminEmail(currentUser.email)) return
+        _state.value = _state.value.copy(isAiLoading = true, statusMessage = null, errorMessage = null)
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Missing auth token.")
+                val payload = JSONObject().apply { put("provider", provider) }
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/ai/test",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = token,
+                )
+                if (code !in 200..299) {
+                    _state.value = _state.value.copy(isAiLoading = false, errorMessage = "AI connectivity test failed (HTTP $code).")
+                    return@launch
+                }
+                val resObj = JSONObject(body).optJSONObject("results") ?: JSONObject()
+                val detail = buildList {
+                    resObj.keys().forEach { key ->
+                        val item = resObj.optJSONObject(key)
+                        val ok = item?.optBoolean("ok", false) == true
+                        val msg = item?.optString("detail").orEmpty()
+                        add("${key.uppercase()}: ${if (ok) "OK" else "FAIL"} — $msg")
+                    }
+                }.joinToString("\n")
+                _state.value = _state.value.copy(
+                    isAiLoading = false,
+                    aiSnapshot = _state.value.aiSnapshot?.copy(lastTestDetail = detail),
+                    statusMessage = "AI test finished.",
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isAiLoading = false,
+                    errorMessage = "AI test error: ${e.localizedMessage ?: "Network error"}",
+                )
+            }
+        }
+    }
+
+    private fun parseAiSnapshot(json: JSONObject): AiManagementSnapshot {
+        val statsObj = json.optJSONObject("stats") ?: JSONObject()
+        val cfgObj = json.optJSONObject("config") ?: JSONObject()
+        val providersArr = json.optJSONArray("providers")
+        val modelsObj = json.optJSONObject("availableModels") ?: JSONObject()
+        val catalogArr = json.optJSONArray("paidUpgradeCatalog")
+        val cdObj = json.optJSONObject("activeCooldowns") ?: JSONObject()
+
+        val providers = buildList {
+            if (providersArr != null) {
+                for (i in 0 until providersArr.length()) {
+                    val o = providersArr.optJSONObject(i) ?: continue
+                    add(
+                        AiProviderStatus(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            configured = o.optBoolean("configured", false),
+                            enabled = o.optBoolean("enabled", false),
+                            tier = o.optString("tier"),
+                            activeModel = o.optString("activeModel"),
+                            freeLimitSummary = o.optString("freeLimitSummary"),
+                            requests = o.optInt("requests", 0),
+                            success = o.optInt("success", 0),
+                            failed = o.optInt("failed", 0),
+                            avgLatencyMs = o.optInt("avgLatencyMs", 0),
+                            lastError = o.optString("lastError"),
+                            statusLabel = o.optString("statusLabel"),
+                        )
+                    )
+                }
+            }
+        }
+
+        val groqModels = buildList {
+            val arr = modelsObj.optJSONArray("groq")
+            if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i))
+        }
+        val openRouterModels = buildList {
+            val arr = modelsObj.optJSONArray("openrouter")
+            if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i))
+        }
+        val catalog = buildList {
+            if (catalogArr != null) {
+                for (i in 0 until catalogArr.length()) {
+                    val o = catalogArr.optJSONObject(i) ?: continue
+                    add(
+                        PaidUpgradeItem(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            category = o.optString("category"),
+                            estimatedCost = o.optString("estimatedCost"),
+                            monthlyBudgetHint = o.optString("monthlyBudgetHint"),
+                            whyNeeded = o.optString("whyNeeded"),
+                            url = o.optString("url"),
+                        )
+                    )
+                }
+            }
+        }
+
+        return AiManagementSnapshot(
+            freeOnlyLock = json.optBoolean("freeOnlyLock", true),
+            stats = AiRouterStats(
+                totalRequests = statsObj.optInt("totalRequests", 0),
+                successRequests = statsObj.optInt("successRequests", 0),
+                failedRequests = statsObj.optInt("failedRequests", 0),
+                cacheHits = statsObj.optInt("cacheHits", 0),
+                todayRequests = statsObj.optInt("todayRequests", 0),
+                estimatedCostInr = json.optInt("estimatedCostInr", 0),
+            ),
+            config = AiRouterConfig(
+                groqEnabled = cfgObj.optBoolean("groqEnabled", true),
+                groqFastModel = cfgObj.optString("groqFastModel", "openai/gpt-oss-20b"),
+                groqReasoningModel = cfgObj.optString("groqReasoningModel", "openai/gpt-oss-120b"),
+                groqGeneralModel = cfgObj.optString("groqGeneralModel", "qwen/qwen3-32b"),
+                openRouterEnabled = cfgObj.optBoolean("openRouterEnabled", true),
+                openRouterTextModel = cfgObj.optString("openRouterTextModel", "openrouter/free"),
+                openRouterVisionModel = cfgObj.optString("openRouterVisionModel", "nvidia/nemotron-3.5-super-vl:free"),
+                cacheEnabled = cfgObj.optBoolean("cacheEnabled", true),
+                crossCheckEnabled = cfgObj.optBoolean("crossCheckEnabled", false),
+                dailyUserLimit = cfgObj.optInt("dailyUserLimit", 40),
+                monthlyUserLimit = cfgObj.optInt("monthlyUserLimit", 800),
+            ),
+            providers = providers,
+            groqModels = groqModels,
+            openRouterModels = openRouterModels,
+            paidUpgradeCatalog = catalog,
+            activeCooldownCount = cdObj.length(),
+        )
+    }
+
     fun clearMessage() {
         _state.value = _state.value.copy(statusMessage = null, errorMessage = null)
     }

@@ -307,3 +307,167 @@ test("POST /verify returns trialUsed=true once a 10-day trial has expired", asyn
   assert.equal(body.trialUsed, true);
   assert.equal(body.plan, "Monthly Recharge Due");
 });
+
+test("AI router blocks paid OpenRouter models, caches responses, falls back on 429, and alerts when exhausted", async () => {
+  const { isAllowedFreeOpenRouterModel } = await import("./ai-router.js");
+  assert.equal(isAllowedFreeOpenRouterModel("openrouter/free"), true);
+  assert.equal(isAllowedFreeOpenRouterModel("nvidia/nemotron-3.5-lightning:free"), true);
+  assert.equal(isAllowedFreeOpenRouterModel("openai/gpt-4o"), false);
+  assert.equal(isAllowedFreeOpenRouterModel("anthropic/claude-3.5-sonnet"), false);
+
+  const env = makeEnv({
+    GROQ_API_KEY: "test_groq_key",
+    OPENROUTER_API_KEY: "test_or_key",
+  });
+
+  // Security: admin AI endpoints require valid RS256 Firebase token
+  const unauthRes = await worker.fetch(
+    new Request("https://verify.example/admin/ai/status", { method: "GET" }),
+    env
+  );
+  assert.equal(unauthRes.status, 401);
+
+  const originalFetch = globalThis.fetch;
+  let groqCalls = 0;
+  let orCalls = 0;
+  let lastGroqModel = "";
+
+  try {
+    // 1. Physics Numerical routes to Groq reasoning model and caches answer
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("api.groq.com")) {
+        groqCalls++;
+        lastGroqModel = JSON.parse(init.body).model;
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "Verified F = ma = 10 N" } }] }),
+          { status: 200 }
+        );
+      }
+      orCalls++;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "OpenRouter backup answer" } }] }),
+        { status: 200 }
+      );
+    };
+
+    const r1 = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "PHYSICS_NUMERICAL",
+          prompt: "Calculate force for mass 2 kg and acceleration 5 m/s2",
+          language: "ENGLISH",
+          userEmail: "student1@example.com",
+        }),
+      }),
+      env
+    );
+    const d1 = await r1.json();
+    assert.equal(d1.ok, true);
+    assert.equal(d1.provider, "groq");
+    assert.equal(lastGroqModel, "openai/gpt-oss-120b");
+    assert.equal(d1.estimatedCostInr, 0);
+
+    // 2. Identical question hits 24h KV cache (0 new upstream calls!)
+    const r2 = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "PHYSICS_NUMERICAL",
+          prompt: "calculate force for mass 2 kg and acceleration 5 m/s2",
+          language: "ENGLISH",
+          userEmail: "student1@example.com",
+        }),
+      }),
+      env
+    );
+    const d2 = await r2.json();
+    assert.equal(d2.ok, true);
+    assert.equal(d2.cached, true);
+    assert.equal(groqCalls, 1);
+
+    // 3. Groq 429 quota exhaustion falls back cleanly to OpenRouter :free
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("api.groq.com")) {
+        groqCalls++;
+        return new Response("rate limit exceeded daily quota", { status: 429 });
+      }
+      orCalls++;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "OpenRouter free fallback reply" } }] }),
+        { status: 200 }
+      );
+    };
+
+    const r3 = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "BIOLOGY_NCERT",
+          prompt: "Explain RuBisCO in C3 vs C4 plants",
+          language: "ENGLISH",
+          userEmail: "student2@example.com",
+        }),
+      }),
+      env
+    );
+    const d3 = await r3.json();
+    assert.equal(d3.ok, true);
+    assert.equal(d3.provider, "openrouter");
+
+    // 4. All free models exhausted (401 invalid key + 429) triggers CRITICAL admin alert + graceful user notice
+    globalThis.fetch = async () => new Response("invalid api key", { status: 401 });
+    const r4 = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "CHEMISTRY_REACTION",
+          prompt: "Explain Reimer-Tiemann mechanism",
+          language: "ENGLISH",
+          userEmail: "student3@example.com",
+        }),
+      }),
+      env
+    );
+    const d4 = await r4.json();
+    assert.equal(d4.ok, false);
+    assert.equal(d4.allFreeExhausted, true);
+    assert.equal(d4.fallbackToClientGemini, true);
+    const alerts = await env.SUBSCRIPTIONS.get("admin:alerts", "json");
+    assert.ok(Array.isArray(alerts) && alerts.length >= 1);
+    assert.equal(alerts[0].feature, "Multi-AI Router");
+    assert.equal(alerts[0].severity, "CRITICAL");
+
+    // 5. Daily user quota enforcement blocks abuse beyond cap
+    await env.SUBSCRIPTIONS.put(
+      "ai:quota:abuser@example.com",
+      JSON.stringify({
+        day: new Date().toISOString().slice(0, 10),
+        dayCount: 40,
+        month: new Date().toISOString().slice(0, 7),
+        monthCount: 40,
+      })
+    );
+    const r5 = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "FAST",
+          prompt: "What is SI unit of force?",
+          language: "ENGLISH",
+          userEmail: "abuser@example.com",
+        }),
+      }),
+      env
+    );
+    assert.equal(r5.status, 429);
+    assert.equal((await r5.json()).rateLimited, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

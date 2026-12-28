@@ -13,3 +13,6 @@ id = "54baeec4cc1a4cbdb3fff42877345f31"
 # - RAZORPAY_WEBHOOK_SECRET
 # - RAZORPAY_KEY_ID      (optional, enables instant pay_/sub_ lookup before webhook arrives)
 # - RAZORPAY_KEY_SECRET  (optional, paired with RAZORPAY_KEY_ID)
+# - GROQ_API_KEY         (optional, free-tier Groq LPU AI backup)
+# - OPENROUTER_API_KEY   (optional, free-only :free OpenRouter AI backup)
+# - ALERT_WEBHOOK_URL    (optional, Discord/Telegram webhook for instant admin alerts)

@@ -259,7 +259,18 @@ class ProfNeetAiService {
             TeachingLanguage.HINGLISH -> "[LOCKED MEDIUM: Hinglish — natural conversational Hindi in Latin script, keep all scientific terms strictly in standard English.]"
             TeachingLanguage.ENGLISH -> "[LOCKED MEDIUM: ENGLISH. ALWAYS write your entire response in crisp, standard English. NEVER switch to Hindi.]"
         }
-        val finalPrompt = "$langTag\n$userPrompt"
+        val ragPrefix = NcertKnowledgeEngine.buildVerifiedPromptPrefix(
+            query = userPrompt,
+            hasImage = attachedBitmap != null,
+        )
+        val taskKind = NcertKnowledgeEngine.classifyTask(userPrompt, hasImage = attachedBitmap != null)
+        if (attachedBitmap == null) {
+            MultiAiRouterClient.getCached(taskKind, language, userPrompt)?.let { cached ->
+                onPartialText(cached.text)
+                return cached.text
+            }
+        }
+        val finalPrompt = "$langTag\n$ragPrefix\n$userPrompt"
 
         val messageContent = content {
             if (attachedBitmap != null) {
@@ -268,17 +279,43 @@ class ProfNeetAiService {
             text(finalPrompt)
         }
 
-        return runWithFallback(primaryChatModel, fallbackChatModel) { model ->
-            val chat = model.startChat(history = history)
-            val buffer = StringBuilder()
-            chat.sendMessageStream(messageContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onPartialText(buffer.toString())
+        return try {
+            val reply = runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+                val chat = model.startChat(history = history)
+                val buffer = StringBuilder()
+                chat.sendMessageStream(messageContent).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onPartialText(buffer.toString())
+                    }
+                }
+                buffer.toString()
+            }
+            if (attachedBitmap == null && reply.isNotBlank()) {
+                MultiAiRouterClient.putCached(taskKind, language, userPrompt, reply, "gemini", PRIMARY_MODEL)
+            }
+            reply
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (attachedBitmap == null && isTransientAiFailure(e)) {
+                val routed = MultiAiRouterClient.tryRouteViaServerFree(
+                    taskKind = taskKind,
+                    prompt = "$ragPrefix\nStudent question: $userPrompt",
+                    language = language,
+                    requireJson = false,
+                    verifySecondModel = taskKind == AiTaskKind.PHYSICS_NUMERICAL || taskKind == AiTaskKind.CHEMISTRY_REACTION,
+                )
+                if (routed.ok && routed.text.isNotBlank()) {
+                    val combined = if (routed.crossCheckNote.isNotBlank()) {
+                        "${routed.text}\n\n---\n${routed.crossCheckNote}"
+                    } else routed.text
+                    onPartialText(combined)
+                    return combined
                 }
             }
-            buffer.toString()
+            throw e
         }
     }
 
@@ -375,13 +412,18 @@ Double-check all calculations, units, signs, and NCERT facts before returning JS
             TeachingLanguage.HINGLISH -> "Respond in clear Hinglish while keeping scientific terms strictly in standard English."
             TeachingLanguage.ENGLISH -> "ALWAYS respond completely in crisp standard English."
         }
+        val ragPrefix = NcertKnowledgeEngine.buildVerifiedPromptPrefix(
+            query = doubtText,
+            hasImage = attachedBitmap != null,
+        )
         val promptText = """
 Solve this NEET-UG student doubt using the 4-Part Prof. NEET Method:
-(a) Core Concept & First-Principles intuition
-(b) Step-by-Step Solution (verify every unit, sign, and numerical value)
+(a) Core Concept & First-Principles intuition (beginner-friendly to NEET level)
+(b) Step-by-Step Solution (verify every unit, sign, equation, and numerical value)
 (c) Why other options / misconceptions are wrong
 (d) Topper's 10-Second Fast Trick
 
+$ragPrefix
 $langClause
 Student doubt:
 ${doubtText.ifBlank { "Solve the NEET question shown in the attached image step by step." }}
