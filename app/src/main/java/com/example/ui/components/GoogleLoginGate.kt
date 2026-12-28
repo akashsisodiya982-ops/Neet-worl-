@@ -254,7 +254,7 @@ fun GoogleLoginGate(
                 }
 
                 Text(
-                    text = "Need help? ${BillingManager.SUPPORT_EMAIL}",
+                    text = "Need help? WhatsApp / Call ${BillingManager.SUPPORT_PHONE}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -223,7 +223,7 @@ fun PrivacyAndAboutSheet(
             }
 
             Text(
-                text = "Support: ${BillingManager.SUPPORT_PHONE} • ${BillingManager.SUPPORT_EMAIL}",
+                text = "Support (WhatsApp / Call): ${BillingManager.SUPPORT_PHONE}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp),
