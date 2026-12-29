@@ -23,6 +23,8 @@
 import {
   handleTelemetryOrAdmin,
   verifyFirebaseAdmin,
+  verifyFirebaseUser,
+  isUserBlocked,
   recordAdminAlert,
   autoResolveAdminAlerts,
 } from "./admin.js";
@@ -64,6 +66,8 @@ export default {
             openRouterFreeAi: Boolean(env && env.OPENROUTER_API_KEY),
             elevenLabsFreeTts: Boolean(env && env.ELEVENLABS_API_KEY),
             freeOnlyAiLock: true,
+            appVisitorAuthLock: true,
+            blocklistEnabled: true,
           },
         },
         200
@@ -74,6 +78,8 @@ export default {
       jsonResponse,
       readBodyLimited,
       verifyFirebaseAdmin,
+      verifyFirebaseUser,
+      isUserBlocked,
       recordAdminAlert,
       autoResolveAdminAlerts,
     });
@@ -314,6 +320,23 @@ async function handleVerify(request, env) {
   }
 
   const now = Date.now();
+  const blockCheck = await isUserBlocked(env, {
+    email: normalized.kind === "email" ? normalized.value : "",
+    phone: normalized.kind === "phone" ? normalized.value : "",
+  });
+  if (blockCheck.blocked) {
+    return jsonResponse(
+      {
+        active: false,
+        blocked: true,
+        plan: "Account Blocked",
+        expiresAtMs: 0,
+        message: blockCheck.reason,
+      },
+      403
+    );
+  }
+
   const cached = await env.SUBSCRIPTIONS.get(normalized.key, "json");
   if (cached) {
     const expiresAtMs = Number(cached.expiresAtMs || 0);

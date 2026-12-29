@@ -80,10 +80,10 @@ export const DEFAULT_APK_DOWNLOAD_URL =
 
 export function defaultAppConfig() {
   return {
-    latestVersionCode: 7,
-    latestVersionName: "1.6",
-    updateTitle: "Prof. NEET v1.6 Update Available",
-    updateMessage: "Required Phone & City verification, always-on update notifications, and Admin panel accuracy fixes. Tap Download APK to update safely.",
+    latestVersionCode: 8,
+    latestVersionName: "1.7",
+    updateTitle: "Prof. NEET v1.7 Security Update Available",
+    updateMessage: "Tightened security (no unauthenticated entry), real Mobile OTP option, mandatory Name/Phone/Address verification, and Admin Block/Delete controls. Tap Download APK to update.",
     apkDownloadUrl: DEFAULT_APK_DOWNLOAD_URL,
     forceUpdate: true,
     aiVirtualLabDailyFreeLimit: 5,
@@ -95,6 +95,7 @@ export function defaultAppConfig() {
       pdfAiReader: true,
       drillGenerator: true,
       updateBanner: true,
+      requirePhoneOtp: false,
     },
     updatedAtMs: 0,
   };
@@ -585,6 +586,8 @@ export async function handleAiRouter(request, env, ctx, path, helpers) {
     jsonResponse,
     readBodyLimited,
     verifyFirebaseAdmin,
+    verifyFirebaseUser,
+    isUserBlocked,
     recordAdminAlert,
     autoResolveAdminAlerts,
   } = helpers;
@@ -617,7 +620,9 @@ export async function handleAiRouter(request, env, ctx, path, helpers) {
       jsonResponse,
       readBodyLimited,
       recordAdminAlert,
-      autoResolveAdminAlerts
+      autoResolveAdminAlerts,
+      isUserBlocked,
+      verifyFirebaseUser
     );
   }
 
@@ -758,7 +763,9 @@ async function handleRouteRequest(
   jsonResponse,
   readBodyLimited,
   recordAdminAlert,
-  autoResolveAdminAlerts
+  autoResolveAdminAlerts,
+  isUserBlocked,
+  verifyFirebaseUser
 ) {
   if (!env || !env.SUBSCRIPTIONS) {
     return jsonResponse({ ok: false, error: "Storage unavailable", fallbackToClientGemini: true }, 500);
@@ -795,6 +802,25 @@ async function handleRouteRequest(
   }
   if (BLOCKED_INPUT_RE.test(prompt)) {
     return jsonResponse({ ok: false, error: "Prompt blocked by safety filter." }, 400);
+  }
+
+  let effectiveEmail = userEmail;
+  if (typeof verifyFirebaseUser === "function" && (request.headers.get("Authorization") || "").startsWith("Bearer ")) {
+    const authRes = await verifyFirebaseUser(request);
+    if (!authRes.ok) {
+      return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+    }
+    effectiveEmail = authRes.email;
+  }
+
+  if (typeof isUserBlocked === "function" && effectiveEmail) {
+    const blockCheck = await isUserBlocked(env, { email: effectiveEmail });
+    if (blockCheck.blocked) {
+      return jsonResponse(
+        { ok: false, blocked: true, error: blockCheck.reason || "Account blocked by administrator." },
+        403
+      );
+    }
   }
 
   const hasImage = imageBase64.length > 0;

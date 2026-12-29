@@ -53,6 +53,10 @@ export async function handleTelemetryOrAdmin(request, env, ctx, path, helpers) {
     return handleReportIssue(request, env, ctx, jsonResponse, readBodyLimited);
   }
 
+  if (request.method === "GET" && path === "/auth/status") {
+    return handleAuthStatus(request, env, jsonResponse);
+  }
+
   if (path.startsWith("/admin/")) {
     const authResult = await verifyFirebaseAdmin(request);
     if (!authResult.ok) {
@@ -88,6 +92,48 @@ export async function handleTelemetryOrAdmin(request, env, ctx, path, helpers) {
   return null;
 }
 
+async function handleAuthStatus(request, env, jsonResponse) {
+  if (!env || !env.SUBSCRIPTIONS) {
+    return jsonResponse({ ok: false, error: "Storage unavailable" }, 500);
+  }
+  const authResult = await verifyFirebaseUser(request);
+  if (!authResult.ok) {
+    return jsonResponse({ ok: false, error: authResult.error }, authResult.status);
+  }
+  const email = authResult.email;
+  if (isAdminEmail(email)) {
+    return jsonResponse({
+      ok: true,
+      email,
+      isAdmin: true,
+      blocked: false,
+      blockReason: "",
+      phoneVerified: true,
+      hasName: true,
+      hasPhone: true,
+      hasCity: true,
+    }, 200);
+  }
+  const record = (await env.SUBSCRIPTIONS.get(`user:${email}`, "json")) || {};
+  const blockInfo = await isUserBlocked(env, { email, phone: record.phone || "" });
+  const hasPhone = Boolean(normalizeIndianPhone(record.phone || authResult.phoneNumber || ""));
+  const hasCity = String(record.city || "").trim().length >= 5;
+  const hasName = String(record.displayName || "").trim().length >= 2;
+  const phoneVerified = Boolean(authResult.phoneNumber || record.phoneVerified === true);
+
+  return jsonResponse({
+    ok: true,
+    email,
+    isAdmin: false,
+    blocked: blockInfo.blocked,
+    blockReason: blockInfo.reason,
+    phoneVerified,
+    hasName,
+    hasPhone,
+    hasCity,
+  }, 200);
+}
+
 async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) {
   if (!env || !env.SUBSCRIPTIONS) {
     return jsonResponse({ ok: false, error: "Storage unavailable" }, 500);
@@ -105,11 +151,24 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
 
   const email = normalizeEmail(body?.email);
   if (!email) return jsonResponse({ ok: false, error: "Invalid email" }, 400);
+
+  let verifiedAuth = null;
+  if ((request.headers.get("Authorization") || "").startsWith("Bearer ")) {
+    const authRes = await verifyFirebaseUser(request);
+    if (!authRes.ok) {
+      return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+    }
+    if (authRes.email !== email) {
+      return jsonResponse({ ok: false, error: "Authenticated account does not match email." }, 403);
+    }
+    verifiedAuth = authRes;
+  }
+
   if (isAdminEmail(email)) {
     if (typeof env.SUBSCRIPTIONS.delete === "function") {
       await env.SUBSCRIPTIONS.delete(`user:${email}`);
     }
-    return jsonResponse({ ok: true, ignored: "admin", hasPhone: true, hasCity: true }, 200);
+    return jsonResponse({ ok: true, ignored: "admin", blocked: false, hasPhone: true, hasCity: true, hasName: true, phoneVerified: true }, 200);
   }
 
   const rawSource = String(body?.source || "").trim().toLowerCase();
@@ -123,6 +182,11 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
 
   const key = `user:${email}`;
   const existing = (await env.SUBSCRIPTIONS.get(key, "json")) || null;
+  const blockInfo = await isUserBlocked(env, { email, phone: existing?.phone || "" });
+  if (blockInfo.blocked) {
+    return jsonResponse({ ok: false, blocked: true, error: blockInfo.reason }, 403);
+  }
+
   let mergedVisitor = null;
   if (linkedVisitorId) {
     mergedVisitor = (await env.SUBSCRIPTIONS.get(`visitor:${linkedVisitorId}`, "json")) || null;
@@ -139,6 +203,10 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
       ? existing.source
       : source || mergedVisitor?.source || existing?.source || "unknown";
 
+  const verifiedPhoneDigits = normalizeIndianPhone(verifiedAuth?.phoneNumber || "");
+  const finalPhone = verifiedPhoneDigits || existing?.phone || mergedVisitor?.phone || "";
+  const finalPhoneVerified = Boolean(verifiedPhoneDigits || existing?.phoneVerified === true);
+
   const record = {
     ...(existing || {}),
     email,
@@ -146,8 +214,12 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
     source: finalSource,
     appVersion: appVersion || existing?.appVersion || "",
     deviceModel: deviceModel || existing?.deviceModel || "",
-    phone: existing?.phone || mergedVisitor?.phone || "",
-    phoneCapturedAtMs: Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
+    phone: finalPhone,
+    phoneVerified: finalPhoneVerified,
+    phoneVerifiedAtMs: verifiedPhoneDigits
+      ? now
+      : Number(existing?.phoneVerifiedAtMs || 0),
+    phoneCapturedAtMs: Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || (verifiedPhoneDigits ? now : 0)),
     city: existing?.city || mergedVisitor?.city || "",
     platforms: mergePlatforms(
       mergePlatforms(existing?.platforms, mergedVisitor?.platforms?.includes("WEB") ? "WEB" : ""),
@@ -169,9 +241,12 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
   return jsonResponse(
     {
       ok: true,
+      blocked: false,
       source: finalSource,
+      hasName: String(record.displayName || "").trim().length >= 2,
       hasPhone: Boolean(normalizeIndianPhone(record.phone)),
-      hasCity: String(record.city || "").trim().length >= 2,
+      hasCity: String(record.city || "").trim().length >= 5,
+      phoneVerified: finalPhoneVerified,
     },
     200
   );
@@ -195,9 +270,31 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const email = normalizeEmail(body?.email);
   const rawVisitor = typeof body?.visitorId === "string" ? body.visitorId.trim() : "";
   const visitorId = VISITOR_ID_RE.test(rawVisitor) ? rawVisitor : "";
+  const platform = String(body?.platform || "APP").toUpperCase() === "WEB" ? "WEB" : "APP";
+
+  // Strictly block anonymous APP telemetry so no unauthenticated "App Visitor" can ever enter
+  if (platform === "APP" && !email) {
+    return jsonResponse(
+      { ok: false, error: "Sign-in required for app activity tracking." },
+      401
+    );
+  }
   if (!email && !visitorId) {
     return jsonResponse({ ok: false, error: "Missing email or visitorId" }, 400);
   }
+
+  let verifiedAuth = null;
+  if ((request.headers.get("Authorization") || "").startsWith("Bearer ")) {
+    const authRes = await verifyFirebaseUser(request);
+    if (!authRes.ok) {
+      return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+    }
+    if (email && authRes.email !== email) {
+      return jsonResponse({ ok: false, error: "Authenticated account does not match email." }, 403);
+    }
+    verifiedAuth = authRes;
+  }
+
   if (email && isAdminEmail(email)) {
     if (typeof env.SUBSCRIPTIONS.delete === "function") {
       await env.SUBSCRIPTIONS.delete(`user:${email}`);
@@ -205,12 +302,11 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     return jsonResponse({ ok: true, ignored: "admin", phoneSaved: false, citySaved: false }, 200);
   }
 
-  const platform = String(body?.platform || "APP").toUpperCase() === "WEB" ? "WEB" : "APP";
   const screen = cleanString(body?.screen, 60);
   const action = cleanString(body?.action, 100);
   const unpaidReason = cleanString(body?.unpaidReason, 80);
   const studentName = cleanString(body?.studentName, 60);
-  const city = cleanString(body?.city, 80);
+  const city = cleanString(body?.city, 120);
   const normalizedPhone = normalizeIndianPhone(body?.phone);
   const rawLinkedVisitor = typeof body?.linkedVisitorId === "string" ? body.linkedVisitorId.trim() : "";
   const linkedVisitorId = VISITOR_ID_RE.test(rawLinkedVisitor) ? rawLinkedVisitor : "";
@@ -218,6 +314,29 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const source = VALID_SOURCES.has(rawSource) ? rawSource : platform === "WEB" ? "website" : "";
   const appVersion = cleanString(body?.appVersion, 24);
   const now = Date.now();
+
+  if (screen === "Website Contact Gate") {
+    if (studentName.length < 2) {
+      return jsonResponse({ ok: false, error: "Full name is required." }, 400);
+    }
+    if (!normalizedPhone) {
+      return jsonResponse({ ok: false, error: "Valid 10-digit mobile number is required." }, 400);
+    }
+    if (city.length < 5) {
+      return jsonResponse({ ok: false, error: "Full city/address is required." }, 400);
+    }
+  }
+
+  const key = email ? `user:${email}` : `visitor:${visitorId}`;
+  const existing = (await env.SUBSCRIPTIONS.get(key, "json")) || null;
+  const blockInfo = await isUserBlocked(env, {
+    email: email || "",
+    phone: normalizedPhone || existing?.phone || "",
+    visitorId: email ? "" : visitorId,
+  });
+  if (blockInfo.blocked) {
+    return jsonResponse({ ok: false, blocked: true, error: blockInfo.reason }, 403);
+  }
 
   const lowerEvent = `${screen} ${action}`.toLowerCase();
   const isPaywallView =
@@ -230,8 +349,6 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     lowerEvent.includes("razorpay") ||
     lowerEvent.includes("opened ₹");
 
-  const key = email ? `user:${email}` : `visitor:${visitorId}`;
-  const existing = (await env.SUBSCRIPTIONS.get(key, "json")) || null;
   let mergedVisitor = null;
   if (email && linkedVisitorId) {
     mergedVisitor = (await env.SUBSCRIPTIONS.get(`visitor:${linkedVisitorId}`, "json")) || null;
@@ -259,6 +376,10 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     mergedVisitor?.displayName ||
     (email ? "" : defaultVisitorName);
 
+  const verifiedPhoneDigits = normalizeIndianPhone(verifiedAuth?.phoneNumber || "");
+  const finalPhone = verifiedPhoneDigits || normalizedPhone || existing?.phone || mergedVisitor?.phone || "";
+  const finalPhoneVerified = Boolean(verifiedPhoneDigits || existing?.phoneVerified === true);
+
   const existingPlatforms = existing?.platforms || mergedVisitor?.platforms;
   const record = {
     ...(existing || {}),
@@ -271,8 +392,12 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     lastScreen: screen || existing?.lastScreen || mergedVisitor?.lastScreen || "",
     lastAction: action || existing?.lastAction || mergedVisitor?.lastAction || "",
     unpaidFeedback: unpaidReason || existing?.unpaidFeedback || mergedVisitor?.unpaidFeedback || "",
-    phone: normalizedPhone || existing?.phone || mergedVisitor?.phone || "",
-    phoneCapturedAtMs: normalizedPhone
+    phone: finalPhone,
+    phoneVerified: finalPhoneVerified,
+    phoneVerifiedAtMs: verifiedPhoneDigits
+      ? now
+      : Number(existing?.phoneVerifiedAtMs || 0),
+    phoneCapturedAtMs: finalPhone && (normalizedPhone || verifiedPhoneDigits)
       ? now
       : Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
     city: city || existing?.city || mergedVisitor?.city || "",
@@ -472,13 +597,24 @@ async function handleAdminSummary(env, jsonResponse) {
   }
 
   const now = Date.now();
-  const [userKeys, emailKeys, visitorKeys, rawAlerts, rzpLive] = await Promise.all([
+  const [userKeys, emailKeys, visitorKeys, blockedKeys, rawAlerts, rzpLive] = await Promise.all([
     listAllKeys(env.SUBSCRIPTIONS, "user:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "email:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "visitor:", MAX_VISITORS_LISTED),
+    listAllKeys(env.SUBSCRIPTIONS, "blocked:", 500),
     env.SUBSCRIPTIONS.get(ALERTS_KV_KEY, "json"),
     fetchRazorpayPayments(env),
   ]);
+
+  const blockedMap = new Map();
+  await Promise.all(
+    blockedKeys.map(async (k) => {
+      const data = await env.SUBSCRIPTIONS.get(k.name, "json");
+      if (data && data.blocked !== false) {
+        blockedMap.set(k.name, data);
+      }
+    })
+  );
 
   const rzpByPaymentId = new Map();
   const rzpByEmail = new Map();
@@ -524,6 +660,7 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: d.lastAction || "",
       unpaidFeedback: d.unpaidFeedback || "",
       phone: d.phone || "",
+      phoneVerified: d.phoneVerified === true,
       city: d.city || "",
       phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       paywallViews: Number(d.paywallViews || 0),
@@ -538,6 +675,8 @@ async function handleAdminSummary(env, jsonResponse) {
       pausedRemainingMs: 0,
       pausedPrevExpiresAtMs: 0,
       pausedPrevPlan: "",
+      blocked: false,
+      blockReason: "",
     });
   }
 
@@ -577,6 +716,7 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: "",
       unpaidFeedback: "",
       phone: "",
+      phoneVerified: false,
       phoneCapturedAtMs: 0,
       city: "",
       paywallViews: 0,
@@ -591,6 +731,8 @@ async function handleAdminSummary(env, jsonResponse) {
       pausedRemainingMs: 0,
       pausedPrevExpiresAtMs: 0,
       pausedPrevPlan: "",
+      blocked: false,
+      blockReason: "",
     };
 
     const updatedAtMs = Number(sub.updatedAtMs || 0);
@@ -721,6 +863,7 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: d.lastAction || (isAppOnly ? "Opened app without sign-in" : "Browsing website"),
       unpaidFeedback: d.unpaidFeedback || "",
       phone: d.phone || "",
+      phoneVerified: d.phoneVerified === true,
       phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       city: d.city || "",
       paywallViews: Number(d.paywallViews || 0),
@@ -735,6 +878,8 @@ async function handleAdminSummary(env, jsonResponse) {
       pausedRemainingMs: 0,
       pausedPrevExpiresAtMs: 0,
       pausedPrevPlan: "",
+      blocked: false,
+      blockReason: "",
     });
   }
 
@@ -766,10 +911,25 @@ async function handleAdminSummary(env, jsonResponse) {
     unknown: 0,
   };
 
+  let blockedUsersCount = 0;
+  let ghostAppVisitorCount = 0;
+
   for (const u of allUsers) {
-    u.unpaidReason = deriveUnpaidReason(u, now);
+    const emailBlock = !u.isAnonymousVisitor ? blockedMap.get(`blocked:email:${u.email}`) : null;
+    const phoneDigits = normalizeIndianPhone(u.phone || "");
+    const phoneBlock = phoneDigits ? blockedMap.get(`blocked:phone:${phoneDigits}`) : null;
+    const visitorBlock = u.isAnonymousVisitor ? blockedMap.get(`blocked:${u.email}`) : null;
+    const activeBlock = emailBlock || phoneBlock || visitorBlock || null;
+    u.blocked = Boolean(activeBlock);
+    u.blockReason = activeBlock?.reason || "";
+    if (u.blocked) blockedUsersCount++;
+    if (u.isAnonymousVisitor && u.platform === "APP") ghostAppVisitorCount++;
+
+    u.unpaidReason = u.blocked
+      ? `Blocked by Admin${u.blockReason ? `: ${u.blockReason}` : ""}`
+      : deriveUnpaidReason(u, now);
     if (u.phone) contactsCollected++;
-    u.canUnpause = u.status === "REVOKED";
+    u.canUnpause = u.status === "REVOKED" && !u.blocked;
     u.pausedRemainingDays =
       u.status === "REVOKED" && u.pausedRemainingMs > 0
         ? Math.max(1, Math.ceil(u.pausedRemainingMs / DAY_MS))
@@ -871,6 +1031,8 @@ async function handleAdminSummary(env, jsonResponse) {
         openedCheckoutUnpaid,
         viewedPaywallUnpaid,
         pausedUsers: revokedCount,
+        blockedUsers: blockedUsersCount,
+        ghostAppVisitors: ghostAppVisitorCount,
         contactsCollected,
         topUnpaidReasons,
       },
@@ -901,6 +1063,7 @@ async function handleAdminSummary(env, jsonResponse) {
         unpaidReason: u.unpaidReason,
         unpaidFeedback: u.unpaidFeedback,
         phone: u.phone || "",
+        phoneVerified: Boolean(u.phoneVerified),
         phoneCapturedAtMs: Number(u.phoneCapturedAtMs || 0),
         city: u.city || "",
         checkoutAttempts: u.checkoutAttempts,
@@ -908,6 +1071,8 @@ async function handleAdminSummary(env, jsonResponse) {
         isAnonymousVisitor: u.isAnonymousVisitor,
         canUnpause: u.canUnpause,
         pausedRemainingDays: u.pausedRemainingDays,
+        blocked: Boolean(u.blocked),
+        blockReason: u.blockReason || "",
       })),
     },
     200
@@ -932,14 +1097,120 @@ async function handleAdminManageUser(
     return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
   }
 
-  const email = normalizeEmail(body?.identifier);
+  const rawIdentifier = typeof body?.identifier === "string" ? body.identifier.trim() : "";
   const action = String(body?.action || "").trim().toLowerCase();
+  const now = Date.now();
+
+  if (action === "cleanup_app_visitors") {
+    const visitorKeys = await listAllKeys(env.SUBSCRIPTIONS, "visitor:", 500);
+    let deletedCount = 0;
+    for (const k of visitorKeys) {
+      const id = k.name.slice("visitor:".length);
+      const data = await env.SUBSCRIPTIONS.get(k.name, "json");
+      const platforms = Array.isArray(data?.platforms) ? data.platforms : [];
+      const isAppGhost =
+        id.startsWith("app_") ||
+        (data?.lastPlatform === "APP" && !platforms.includes("WEB"));
+      if (isAppGhost && typeof env.SUBSCRIPTIONS.delete === "function") {
+        await env.SUBSCRIPTIONS.delete(k.name);
+        deletedCount += 1;
+      }
+    }
+    return jsonResponse({ ok: true, action, deletedCount }, 200);
+  }
+
+  const isVisitorIdentifier =
+    rawIdentifier.startsWith("visitor:") && VISITOR_ID_RE.test(rawIdentifier.slice("visitor:".length));
+  const visitorId = isVisitorIdentifier ? rawIdentifier.slice("visitor:".length) : "";
+  const email = isVisitorIdentifier ? null : normalizeEmail(rawIdentifier);
+
+  if (!email && !isVisitorIdentifier) {
+    return jsonResponse({ ok: false, error: "Enter a valid Gmail address or visitor ID." }, 400);
+  }
+  if (email && isAdminEmail(email) && (action === "delete" || action === "block" || action === "revoke")) {
+    return jsonResponse({ ok: false, error: "Cannot block or delete the Admin account." }, 403);
+  }
+
+  if (action === "delete") {
+    if (isVisitorIdentifier) {
+      if (typeof env.SUBSCRIPTIONS.delete === "function") {
+        await env.SUBSCRIPTIONS.delete(`visitor:${visitorId}`);
+      }
+      return jsonResponse({ ok: true, action, identifier: rawIdentifier }, 200);
+    }
+    if (typeof env.SUBSCRIPTIONS.delete === "function") {
+      await env.SUBSCRIPTIONS.delete(`user:${email}`);
+      await env.SUBSCRIPTIONS.delete(`email:${email}`);
+    }
+    return jsonResponse({ ok: true, action, email }, 200);
+  }
+
+  if (action === "block") {
+    const reason = cleanString(body?.reason, 160) || "Blocked by administrator for security/policy violation.";
+    if (isVisitorIdentifier) {
+      const existingVisitor = (await env.SUBSCRIPTIONS.get(`visitor:${visitorId}`, "json")) || null;
+      await env.SUBSCRIPTIONS.put(
+        `blocked:visitor:${visitorId}`,
+        JSON.stringify({ blocked: true, reason, blockedAtMs: now, target: rawIdentifier }),
+        { expirationTtl: USER_TTL_SECONDS }
+      );
+      const vPhone = normalizeIndianPhone(existingVisitor?.phone || "");
+      if (vPhone) {
+        await env.SUBSCRIPTIONS.put(
+          `blocked:phone:${vPhone}`,
+          JSON.stringify({ blocked: true, reason, blockedAtMs: now, target: vPhone }),
+          { expirationTtl: USER_TTL_SECONDS }
+        );
+      }
+      return jsonResponse({ ok: true, action, identifier: rawIdentifier }, 200);
+    }
+    const existingUser = (await env.SUBSCRIPTIONS.get(`user:${email}`, "json")) || null;
+    await env.SUBSCRIPTIONS.put(
+      `blocked:email:${email}`,
+      JSON.stringify({ blocked: true, reason, blockedAtMs: now, target: email }),
+      { expirationTtl: USER_TTL_SECONDS }
+    );
+    const uPhone = normalizeIndianPhone(existingUser?.phone || "");
+    if (uPhone) {
+      await env.SUBSCRIPTIONS.put(
+        `blocked:phone:${uPhone}`,
+        JSON.stringify({ blocked: true, reason, blockedAtMs: now, target: uPhone }),
+        { expirationTtl: USER_TTL_SECONDS }
+      );
+    }
+    await revokeLinkedKeys(
+      env.SUBSCRIPTIONS,
+      `email:${email}`,
+      "admin_blocked",
+      reason
+    );
+    return jsonResponse({ ok: true, action, email }, 200);
+  }
+
+  if (action === "unblock") {
+    if (isVisitorIdentifier) {
+      const existingVisitor = (await env.SUBSCRIPTIONS.get(`visitor:${visitorId}`, "json")) || null;
+      if (typeof env.SUBSCRIPTIONS.delete === "function") {
+        await env.SUBSCRIPTIONS.delete(`blocked:visitor:${visitorId}`);
+        const vPhone = normalizeIndianPhone(existingVisitor?.phone || "");
+        if (vPhone) await env.SUBSCRIPTIONS.delete(`blocked:phone:${vPhone}`);
+      }
+      return jsonResponse({ ok: true, action, identifier: rawIdentifier }, 200);
+    }
+    const existingUser = (await env.SUBSCRIPTIONS.get(`user:${email}`, "json")) || null;
+    if (typeof env.SUBSCRIPTIONS.delete === "function") {
+      await env.SUBSCRIPTIONS.delete(`blocked:email:${email}`);
+      const uPhone = normalizeIndianPhone(existingUser?.phone || "");
+      if (uPhone) await env.SUBSCRIPTIONS.delete(`blocked:phone:${uPhone}`);
+    }
+    return jsonResponse({ ok: true, action, email }, 200);
+  }
+
   if (!email) {
-    return jsonResponse({ ok: false, error: "Enter a valid Gmail address." }, 400);
+    return jsonResponse({ ok: false, error: "This action requires a signed-in Gmail user." }, 400);
   }
 
   const primaryKey = `email:${email}`;
-  const now = Date.now();
 
   const customDaysRaw = Number(body?.days);
   const hasCustomDays = Number.isFinite(customDaysRaw) && customDaysRaw >= 1 && customDaysRaw <= 365;
@@ -1126,10 +1397,10 @@ async function listAllKeys(kv, prefix, cap = 500) {
   return out;
 }
 
-export async function verifyFirebaseAdmin(request) {
+export async function verifyFirebaseUser(request) {
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) {
-    return { ok: false, status: 401, error: "Missing admin auth token" };
+    return { ok: false, status: 401, error: "Missing auth token" };
   }
   const token = header.slice(7).trim();
   const parts = token.split(".");
@@ -1179,11 +1450,51 @@ export async function verifyFirebaseAdmin(request) {
   }
 
   const email = normalizeEmail(jwtPayload?.email);
-  if (email !== ADMIN_EMAIL || jwtPayload?.email_verified !== true) {
-    return { ok: false, status: 403, error: "Admin access restricted" };
+  if (!email || jwtPayload?.email_verified !== true) {
+    return { ok: false, status: 403, error: "Verified email account required" };
   }
 
-  return { ok: true, email };
+  return {
+    ok: true,
+    uid: String(jwtPayload?.user_id || jwtPayload?.sub || ""),
+    email,
+    phoneNumber: typeof jwtPayload?.phone_number === "string" ? jwtPayload.phone_number : "",
+  };
+}
+
+export async function verifyFirebaseAdmin(request) {
+  const userResult = await verifyFirebaseUser(request);
+  if (!userResult.ok) return userResult;
+  if (userResult.email !== ADMIN_EMAIL) {
+    return { ok: false, status: 403, error: "Admin access restricted" };
+  }
+  return { ok: true, email: userResult.email };
+}
+
+export async function isUserBlocked(env, { email = "", phone = "", visitorId = "" } = {}) {
+  if (!env || !env.SUBSCRIPTIONS) return { blocked: false, reason: "" };
+  const cleanEmail = normalizeEmail(email);
+  if (cleanEmail && isAdminEmail(cleanEmail)) return { blocked: false, reason: "" };
+
+  const checks = [];
+  if (cleanEmail) checks.push(`blocked:email:${cleanEmail}`);
+  const cleanPhone = normalizeIndianPhone(String(phone || ""));
+  if (cleanPhone) checks.push(`blocked:phone:${cleanPhone}`);
+  const cleanVisitor = String(visitorId || "").trim().replace(/^visitor:/, "");
+  if (cleanVisitor && VISITOR_ID_RE.test(cleanVisitor)) {
+    checks.push(`blocked:visitor:${cleanVisitor}`);
+  }
+
+  for (const k of checks) {
+    const entry = await env.SUBSCRIPTIONS.get(k, "json");
+    if (entry && entry.blocked !== false) {
+      return {
+        blocked: true,
+        reason: String(entry.reason || "Your account has been blocked by the administrator."),
+      };
+    }
+  }
+  return { blocked: false, reason: "" };
 }
 
 async function getGoogleJwk(kid) {

@@ -176,6 +176,8 @@ fun ProfNeetApp() {
     val googleAuthState by googleAuthManager.state.collectAsStateWithLifecycle()
     val adminState by AdminMonitor.state.collectAsStateWithLifecycle()
     val serverContactGateRequired by AdminMonitor.contactGateRequired.collectAsStateWithLifecycle()
+    val isAccountBlocked by AdminMonitor.isAccountBlocked.collectAsStateWithLifecycle()
+    val blockReason by AdminMonitor.blockReason.collectAsStateWithLifecycle()
     val remoteConfig by AppUpdateManager.appConfig.collectAsStateWithLifecycle()
     val updateNotice by AppUpdateManager.updateNotice.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -410,6 +412,67 @@ fun ProfNeetApp() {
         }
     }
 
+    if (isAccountBlocked && !isAdminCandidate) {
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("account_blocked_screen"),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PrivacyTip,
+                    contentDescription = "Account blocked",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (activeLanguage == TeachingLanguage.HINDI) "अकाउंट ब्लॉक कर दिया गया है" else "Account Access Blocked",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    text = blockReason.ifBlank { "Your access has been blocked by the administrator. Please contact Prof. NEET support." },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+                )
+                OutlinedButton(
+                    onClick = {
+                        googleAuthManager.signOut(context) {
+                            billingManager.clearOnSignOut()
+                            AdminMonitor.resetAdminState()
+                            AdminMonitor.clearBlockedState()
+                        }
+                    },
+                    modifier = Modifier.testTag("blocked_sign_out_button"),
+                ) {
+                    Text(if (activeLanguage == TeachingLanguage.HINDI) "साइन आउट करें" else "Sign Out")
+                }
+            }
+        }
+        val blockedNotice = updateNotice
+        if (showUpdateDialog && blockedNotice != null && remoteConfig.features.updateBanner) {
+            UpdateAvailableDialog(
+                notice = blockedNotice,
+                isHindi = activeLanguage == TeachingLanguage.HINDI,
+                onDownloadClick = { AppUpdateManager.openApkDownload(context, blockedNotice.apkDownloadUrl) },
+                onDismiss = {
+                    showUpdateDialog = false
+                    AppUpdateManager.dismissNotice(context, blockedNotice)
+                },
+            )
+        }
+        return
+    }
+
     if (needsLogin || showLoginPreview) {
         GoogleLoginGate(
             state = googleAuthState,
@@ -421,6 +484,18 @@ fun ProfNeetApp() {
         )
         if (showPrivacySheet) {
             PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
+        }
+        val loginNotice = updateNotice
+        if (showUpdateDialog && loginNotice != null && remoteConfig.features.updateBanner) {
+            UpdateAvailableDialog(
+                notice = loginNotice,
+                isHindi = activeLanguage == TeachingLanguage.HINDI,
+                onDownloadClick = { AppUpdateManager.openApkDownload(context, loginNotice.apkDownloadUrl) },
+                onDismiss = {
+                    showUpdateDialog = false
+                    AppUpdateManager.dismissNotice(context, loginNotice)
+                },
+            )
         }
         return
     }
@@ -513,8 +588,17 @@ fun ProfNeetApp() {
                     activeLanguage = activeLanguage,
                     initialPhone = AdminMonitor.getSavedPhone(context),
                     initialCity = AdminMonitor.getSavedCity(context),
-                    initialName = googleAuthState.displayName,
+                    initialName = AdminMonitor.getSavedName(context).ifBlank { googleAuthState.displayName },
                     mandatory = true,
+                    requirePhoneOtp = remoteConfig.features.requirePhoneOtp,
+                    isPhoneVerified = googleAuthState.isPhoneVerified,
+                    otpSending = googleAuthState.otpSending,
+                    otpVerifying = googleAuthState.otpVerifying,
+                    otpCodeSent = !googleAuthState.otpVerificationId.isNullOrBlank(),
+                    otpInfoMessage = googleAuthState.otpInfoMessage,
+                    otpErrorMessage = googleAuthState.otpErrorMessage,
+                    onSendOtp = { digits, resend -> googleAuthManager.sendPhoneOtp(context, digits, resend) },
+                    onVerifyOtp = { code -> googleAuthManager.verifyPhoneOtp(code) },
                     onSubmit = { phone, city, name ->
                         showContactGate = false
                         AdminMonitor.saveContactAndSync(
@@ -870,8 +954,19 @@ fun ProfNeetApp() {
             activeLanguage = activeLanguage,
             initialPhone = AdminMonitor.getSavedPhone(context),
             initialCity = AdminMonitor.getSavedCity(context),
-            initialName = googleAuthState.displayName.ifBlank { profile?.displayName.orEmpty() },
+            initialName = AdminMonitor.getSavedName(context).ifBlank {
+                googleAuthState.displayName.ifBlank { profile?.displayName.orEmpty() }
+            },
             mandatory = isMandatoryContactOpen,
+            requirePhoneOtp = remoteConfig.features.requirePhoneOtp,
+            isPhoneVerified = googleAuthState.isPhoneVerified,
+            otpSending = googleAuthState.otpSending,
+            otpVerifying = googleAuthState.otpVerifying,
+            otpCodeSent = !googleAuthState.otpVerificationId.isNullOrBlank(),
+            otpInfoMessage = googleAuthState.otpInfoMessage,
+            otpErrorMessage = googleAuthState.otpErrorMessage,
+            onSendOtp = { digits, resend -> googleAuthManager.sendPhoneOtp(context, digits, resend) },
+            onVerifyOtp = { code -> googleAuthManager.verifyPhoneOtp(code) },
             onSubmit = { phone, city, name ->
                 showContactGate = false
                 showManualPhoneDialog = false
@@ -884,9 +979,9 @@ fun ProfNeetApp() {
                 )
                 vm.showMessage(
                     if (activeLanguage == TeachingLanguage.HINDI) {
-                        "धन्यवाद! आपका नंबर और शहर सेव हो गया है।"
+                        "धन्यवाद! आपका नाम, नंबर और पता सेव हो गया है।"
                     } else {
-                        "Thanks! Your mobile number & city are saved."
+                        "Thanks! Your name, mobile number & address are saved."
                     },
                 )
             },

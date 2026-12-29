@@ -35,11 +35,13 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,6 +100,7 @@ private val UserFilters = listOf(
     "NO_PAYMENT" to "Unpaid",
     "TRIAL_EXPIRED" to "Expired/Left",
     "REVOKED" to "Paused",
+    "BLOCKED" to "Blocked",
     "MONTHLY_ACTIVE" to "₹100 Paid",
     "TRIAL_ACTIVE" to "₹10 Trial",
 )
@@ -123,6 +128,8 @@ fun AdminDashboardScreen(
     var manualEmail by remember { mutableStateOf("") }
     var drillDownTarget by remember { mutableStateOf<AdminDrillDownTarget?>(null) }
     var unpauseRequest by remember { mutableStateOf<UnpauseRequest?>(null) }
+    var pendingDeleteUser by remember { mutableStateOf<AdminUserEntry?>(null) }
+    var pendingBlockUser by remember { mutableStateOf<AdminUserEntry?>(null) }
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -394,6 +401,8 @@ fun AdminDashboardScreen(
                             isMutating = state.isMutating,
                             onManageUser = onManageUser,
                             onRequestUnpause = { unpauseRequest = it },
+                            onRequestDelete = { pendingDeleteUser = it },
+                            onRequestBlock = { pendingBlockUser = it },
                             onInspectUser = { u ->
                                 drillDownTarget = AdminDrillDownTarget.UsersList(
                                     title = u.displayName.ifBlank { u.email },
@@ -468,6 +477,62 @@ fun AdminDashboardScreen(
                 onManageUser(activeUnpause.email, "unpause", days, planType)
             },
             onDismiss = { unpauseRequest = null },
+        )
+    }
+
+    val deleteTarget = pendingDeleteUser
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteUser = null },
+            title = { Text("Remove User Permanently?") },
+            text = {
+                Text(
+                    "Remove ${deleteTarget.displayName.ifBlank { deleteTarget.email }} (${deleteTarget.email}) from Admin Panel and revoke stored profile access? To stop them from signing back in, use Block first.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteUser = null
+                        onManageUser(deleteTarget.email, "delete", null, null)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteUser = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    val blockTarget = pendingBlockUser
+    if (blockTarget != null) {
+        val willUnblock = blockTarget.blocked
+        AlertDialog(
+            onDismissRequest = { pendingBlockUser = null },
+            title = { Text(if (willUnblock) "Unblock User?" else "Block User From App & Web?") },
+            text = {
+                Text(
+                    if (willUnblock) {
+                        "Allow ${blockTarget.displayName.ifBlank { blockTarget.email }} to access Prof. NEET again?"
+                    } else {
+                        "Block ${blockTarget.displayName.ifBlank { blockTarget.email }} (email, phone, and/or visitor ID)? They will be locked out immediately and cannot re-enter without your unblock."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingBlockUser = null
+                        onManageUser(blockTarget.email, if (willUnblock) "unblock" else "block", null, null)
+                    },
+                    colors = if (willUnblock) ButtonDefaults.buttonColors()
+                    else ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text(if (willUnblock) "Unblock" else "Block Now") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBlockUser = null }) { Text("Cancel") }
+            },
         )
     }
 }
@@ -802,8 +867,49 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
     isMutating: Boolean,
     onManageUser: (String, String, Int?, String?) -> Unit,
     onRequestUnpause: (UnpauseRequest) -> Unit,
+    onRequestDelete: (AdminUserEntry) -> Unit = {},
+    onRequestBlock: (AdminUserEntry) -> Unit = {},
     onInspectUser: (AdminUserEntry) -> Unit,
 ) {
+    val ghostAppCount = users.count { it.isAnonymousVisitor && it.platform == "APP" }
+    if (ghostAppCount > 0) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "$ghostAppCount Old Ghost App Visitor(s)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            "Leftover from older v1.5 app before sign-in lock. Remove all in one tap.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    Button(
+                        onClick = { onManageUser("", "cleanup_app_visitors", null, null) },
+                        enabled = !isMutating,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_cleanup_ghost_visitors_button"),
+                    ) { Text("Clean All") }
+                }
+            }
+        }
+    }
     item {
         OutlinedTextField(
             value = searchQuery,
@@ -834,6 +940,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
             "VERIFIED_PAID" -> u.isVerifiedRazorpayPayment && (u.status == "TRIAL_ACTIVE" || u.status == "MONTHLY_ACTIVE")
             "MANUAL_GRANT" -> u.isManualGrant
             "HAS_PHONE" -> u.phone.isNotBlank()
+            "BLOCKED" -> u.blocked
             else -> u.status == selectedFilter
         }
         val matchesQuery = q.isEmpty() ||
@@ -865,6 +972,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
                 isMutating = isMutating,
                 onManageUser = onManageUser,
                 onRequestUnpause = onRequestUnpause,
+                onRequestDelete = onRequestDelete,
+                onRequestBlock = onRequestBlock,
                 onInspectUser = onInspectUser,
             )
         }
@@ -1341,10 +1450,13 @@ private fun UserAdminCard(
     isMutating: Boolean,
     onManageUser: (String, String, Int?, String?) -> Unit,
     onRequestUnpause: (UnpauseRequest) -> Unit,
+    onRequestDelete: (AdminUserEntry) -> Unit = {},
+    onRequestBlock: (AdminUserEntry) -> Unit = {},
     onInspectUser: (AdminUserEntry) -> Unit,
 ) {
     val context = LocalContext.current
     val statusColor = when {
+        user.blocked -> MaterialTheme.colorScheme.error
         user.isManualGrant && (user.status == "TRIAL_ACTIVE" || user.status == "MONTHLY_ACTIVE") -> MaterialTheme.colorScheme.error
         user.status == "MONTHLY_ACTIVE" -> MaterialTheme.colorScheme.primary
         user.status == "TRIAL_ACTIVE" -> MaterialTheme.colorScheme.tertiary
@@ -1352,6 +1464,7 @@ private fun UserAdminCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val statusLabel = when {
+        user.blocked -> "BLOCKED"
         user.isManualGrant && (user.status == "TRIAL_ACTIVE" || user.status == "MONTHLY_ACTIVE") -> "MANUAL GRANT"
         user.status == "MONTHLY_ACTIVE" -> "₹100 MONTHLY"
         user.status == "TRIAL_ACTIVE" -> "₹10 TRIAL"
@@ -1479,7 +1592,7 @@ private fun UserAdminCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "+91 $safePhone",
+                                text = "+91 $safePhone" + if (user.phoneVerified) "  •  OTP ✓" else "",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1594,6 +1707,57 @@ private fun UserAdminCard(
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) { Text("Pause", style = MaterialTheme.typography.labelMedium) }
                     }
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedButton(
+                    onClick = { onRequestBlock(user) },
+                    enabled = !isMutating,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (user.blocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_user_block_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Block,
+                        contentDescription = if (user.blocked) "Unblock user" else "Block user",
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (user.blocked) "Unblock" else "Block",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { onRequestDelete(user) },
+                    enabled = !isMutating,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_user_delete_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = "Delete user",
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Delete",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }

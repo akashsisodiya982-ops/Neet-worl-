@@ -229,10 +229,10 @@ object AppUpdateManager {
     fun parseConfig(json: JSONObject): RemoteAppConfig {
         val fObj = json.optJSONObject("features") ?: JSONObject()
         return RemoteAppConfig(
-            latestVersionCode = json.optInt("latestVersionCode", 7),
-            latestVersionName = json.optString("latestVersionName", "1.6").ifBlank { "1.6" },
+            latestVersionCode = json.optInt("latestVersionCode", 8),
+            latestVersionName = json.optString("latestVersionName", "1.7").ifBlank { "1.7" },
             updateTitle = json.optString("updateTitle", "Prof. NEET Update Available"),
-            updateMessage = json.optString("updateMessage", "Bug fixes and upgraded features."),
+            updateMessage = json.optString("updateMessage", "Security hardening and upgraded features."),
             apkDownloadUrl = json.optString("apkDownloadUrl", DEFAULT_APK_URL)
                 .takeIf { it.startsWith("https://") } ?: DEFAULT_APK_URL,
             forceUpdate = json.optBoolean("forceUpdate", false),
@@ -245,6 +245,7 @@ object AppUpdateManager {
                 pdfAiReader = fObj.optBoolean("pdfAiReader", true),
                 drillGenerator = fObj.optBoolean("drillGenerator", true),
                 updateBanner = fObj.optBoolean("updateBanner", true),
+                requirePhoneOtp = fObj.optBoolean("requirePhoneOtp", false),
             ),
             updatedAtMs = json.optLong("updatedAtMs", 0L),
         )
@@ -269,6 +270,7 @@ object AppUpdateManager {
                 put("pdfAiReader", config.features.pdfAiReader)
                 put("drillGenerator", config.features.drillGenerator)
                 put("updateBanner", config.features.updateBanner)
+                put("requirePhoneOtp", config.features.requirePhoneOtp)
             },
         )
     }.toString()

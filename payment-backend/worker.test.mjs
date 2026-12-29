@@ -554,8 +554,9 @@ test("GET /app/config returns feature switches and update metadata; admin config
   assert.equal(cfgBody.ok, true);
   assert.equal(cfgBody.appConfig.features.aiVirtualLab, true);
   assert.equal(cfgBody.appConfig.features.updateBanner, true);
-  assert.equal(cfgBody.appConfig.latestVersionCode, 7);
-  assert.equal(cfgBody.appConfig.latestVersionName, "1.6");
+  assert.equal(cfgBody.appConfig.latestVersionCode, 8);
+  assert.equal(cfgBody.appConfig.latestVersionName, "1.7");
+  assert.equal(cfgBody.appConfig.features.requirePhoneOtp, false);
   assert.equal(cfgBody.appConfig.aiVirtualLabDailyFreeLimit, 5);
   assert.ok(cfgBody.appConfig.apkDownloadUrl.startsWith("https://"));
 
@@ -1016,10 +1017,25 @@ test("APP-only anonymous visitor stays APP (not APP+WEB), saves city, and merges
     }),
     env
   );
-  assert.equal(rAnon.status, 200);
-  const anonResp = await rAnon.json();
-  assert.equal(anonResp.phoneSaved, true);
-  assert.equal(anonResp.citySaved, true);
+  // New security lock: anonymous APP events are strictly rejected (401)
+  assert.equal(rAnon.status, 401);
+
+  // Simulate a legacy v1.5 ghost record already sitting in KV
+  await env.SUBSCRIPTIONS.put(
+    "visitor:app_9988aabbccdd",
+    JSON.stringify({
+      visitorId: "app_9988aabbccdd",
+      isAnonymousVisitor: true,
+      platforms: ["APP"],
+      lastPlatform: "APP",
+      lastScreen: "App Guide",
+      lastAction: "Tour Step 5: 3D Virtual Lab",
+      phone: "9876543210",
+      city: "Indore, MP",
+      firstSeenMs: Date.now() - 10_000,
+      lastSeenMs: Date.now(),
+    })
+  );
 
   const summaryBefore = await (
     await handleAdminSummary(env, (payload, status = 200) => new Response(JSON.stringify(payload), { status }))
@@ -1114,10 +1130,10 @@ test("Admin email is excluded from all user counts/telemetry, heartbeat reports 
   assert.equal(summary.users.length, 1);
   assert.equal(summary.users[0].email, "realstudent@example.com");
 
-  // /app/config automatically serves v1.6 (versionCode 7, forceUpdate true) over stale v1.5 KV record
+  // /app/config automatically serves v1.7 (versionCode 8, forceUpdate true) over stale KV record
   const cfg = await (await worker.fetch(new Request("https://verify.example/app/config"), env)).json();
-  assert.equal(cfg.appConfig.latestVersionCode, 7);
-  assert.equal(cfg.appConfig.latestVersionName, "1.6");
+  assert.equal(cfg.appConfig.latestVersionCode, 8);
+  assert.equal(cfg.appConfig.latestVersionName, "1.7");
   assert.equal(cfg.appConfig.forceUpdate, true);
 });
 
@@ -1338,5 +1354,137 @@ test("autoResolveAdminAlerts marks matching Razorpay/Health alert resolved in ha
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Admin block, unblock, delete, ghost cleanup, and Website Contact Gate enforce strict security", async () => {
+  const env = makeEnv();
+  const { handleAdminManageUser, handleAdminSummary } = await import("./admin.js");
+  const json = (payload, status = 200) => new Response(JSON.stringify(payload), { status });
+
+  // 1. Website Contact Gate requires Name (>=2), valid 10-digit Phone, and Address (>=5)
+  const rBadName = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "web_gate01",
+        platform: "WEB",
+        screen: "Website Contact Gate",
+        action: "Submitted form",
+        studentName: "",
+        phone: "9876543210",
+        city: "Kota, Rajasthan",
+      }),
+    }),
+    env
+  );
+  assert.equal(rBadName.status, 400);
+
+  const rGoodWeb = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "web_gate01",
+        platform: "WEB",
+        screen: "Website Contact Gate",
+        action: "Submitted required name, mobile & address",
+        studentName: "Rohan Sharma",
+        phone: "9876543210",
+        city: "Vigyan Nagar, Kota, Rajasthan",
+      }),
+    }),
+    env
+  );
+  assert.equal(rGoodWeb.status, 200);
+
+  // 2. Seed an old ghost APP visitor + a signed-in user
+  await env.SUBSCRIPTIONS.put(
+    "visitor:app_oldghost1",
+    JSON.stringify({ visitorId: "app_oldghost1", platforms: ["APP"], lastPlatform: "APP", lastSeenMs: Date.now() })
+  );
+  await env.SUBSCRIPTIONS.put(
+    "user:badactor@example.com",
+    JSON.stringify({ email: "badactor@example.com", displayName: "Bad Actor", phone: "9988776655", city: "Jaipur, RJ", platforms: ["APP"], lastSeenMs: Date.now() })
+  );
+
+  // 3. Block badactor -> /verify, /telemetry/user, /telemetry/event, /ai/route all return 403 blocked
+  const noopSave = async () => {};
+  const noopRevoke = async () => {};
+  const callManage = (body) =>
+    handleAdminManageUser(
+      new Request("https://verify.example/admin/manage-user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      env,
+      json,
+      async (req) => req.text(),
+      noopSave,
+      noopRevoke
+    );
+
+  const rBlock = await callManage({ identifier: "badactor@example.com", action: "block" });
+  assert.equal(rBlock.status, 200);
+
+  const rVerifyBlocked = await worker.fetch(
+    new Request("https://verify.example/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: "badactor@example.com" }),
+    }),
+    env
+  );
+  assert.equal(rVerifyBlocked.status, 403);
+  assert.equal((await rVerifyBlocked.json()).blocked, true);
+
+  const rHbBlocked = await worker.fetch(
+    new Request("https://verify.example/telemetry/user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "badactor@example.com" }),
+    }),
+    env
+  );
+  assert.equal(rHbBlocked.status, 403);
+
+  const rAiBlocked = await worker.fetch(
+    new Request("https://verify.example/ai/route", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "hello", userEmail: "badactor@example.com" }),
+    }),
+    env
+  );
+  assert.equal(rAiBlocked.status, 403);
+
+  // 4. Unblock -> heartbeat succeeds again
+  const rUnblock = await callManage({ identifier: "badactor@example.com", action: "unblock" });
+  assert.equal(rUnblock.status, 200);
+  const rHbOk = await worker.fetch(
+    new Request("https://verify.example/telemetry/user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "badactor@example.com" }),
+    }),
+    env
+  );
+  assert.equal(rHbOk.status, 200);
+
+  // 5. cleanup_app_visitors removes old app ghost but KEEPS website lead intact
+  const rClean = await callManage({ action: "cleanup_app_visitors" });
+  assert.equal(rClean.status, 200);
+  assert.equal((await rClean.json()).deletedCount, 1);
+  assert.equal(await env.SUBSCRIPTIONS.get("visitor:app_oldghost1", "json"), null);
+  assert.ok(await env.SUBSCRIPTIONS.get("visitor:web_gate01", "json"));
+
+  // 6. delete removes badactor permanently
+  const rDel = await callManage({ identifier: "badactor@example.com", action: "delete" });
+  assert.equal(rDel.status, 200);
+  const sum = await (await handleAdminSummary(env, json)).json();
+  assert.equal(sum.users.some((u) => u.email === "badactor@example.com"), false);
+  assert.equal(sum.users.some((u) => u.email === "visitor:web_gate01"), true);
+});
+
 
 

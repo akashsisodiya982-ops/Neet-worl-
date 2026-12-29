@@ -57,8 +57,19 @@ object AdminMonitor {
     private val _contactGateRequired = MutableStateFlow(false)
     val contactGateRequired: StateFlow<Boolean> = _contactGateRequired.asStateFlow()
 
+    private val _isAccountBlocked = MutableStateFlow(false)
+    val isAccountBlocked: StateFlow<Boolean> = _isAccountBlocked.asStateFlow()
+
+    private val _blockReason = MutableStateFlow("")
+    val blockReason: StateFlow<String> = _blockReason.asStateFlow()
+
     fun syncLocalContactGate(context: Context) {
         _contactGateRequired.value = shouldShowMandatoryContactGate(context)
+    }
+
+    fun clearBlockedState() {
+        _isAccountBlocked.value = false
+        _blockReason.value = ""
     }
 
     private fun backendBaseUrl(): String {
@@ -165,6 +176,9 @@ object AdminMonitor {
 
         scope.launch {
             runCatching {
+                val idToken = runCatching {
+                    Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+                }.getOrNull()
                 val payload = JSONObject().apply {
                     put("email", cleanEmail)
                     put("displayName", displayName.take(80))
@@ -177,19 +191,29 @@ object AdminMonitor {
                     urlStr = "${backendBaseUrl()}/telemetry/user",
                     method = "POST",
                     bodyJson = payload.toString(),
-                    bearerToken = null,
+                    bearerToken = idToken,
                 )
+                if (code == 403 && respBody.contains("\"blocked\":true")) {
+                    val reason = runCatching { JSONObject(respBody).optString("error") }
+                        .getOrDefault("Your account has been blocked by the administrator.")
+                    _isAccountBlocked.value = true
+                    _blockReason.value = reason.ifBlank { "Your account has been blocked by the administrator." }
+                    return@launch
+                }
                 if (code in 200..299) {
+                    _isAccountBlocked.value = false
+                    _blockReason.value = ""
                     if (pendingVisitorId.isNotBlank()) {
                         prefs.edit { remove("anon_app_visitor_id") }
                     }
                     runCatching {
                         val obj = JSONObject(respBody)
-                        if (obj.has("hasPhone") || obj.has("hasCity")) {
+                        if (obj.has("hasPhone") || obj.has("hasCity") || obj.has("hasName")) {
                             val hasPhone = obj.optBoolean("hasPhone", false)
                             val hasCity = obj.optBoolean("hasCity", false)
-                            if (!hasPhone || !hasCity) {
-                                prefs.edit { putBoolean(KEY_CONTACT_REQUIRED_V2_DONE, false) }
+                            val hasName = obj.optBoolean("hasName", false)
+                            if (!hasPhone || !hasCity || !hasName) {
+                                prefs.edit { putBoolean(KEY_CONTACT_REQUIRED_V3_DONE, false) }
                                 _contactGateRequired.value = true
                             }
                         }
@@ -204,7 +228,8 @@ object AdminMonitor {
 
     private const val KEY_PHONE_SAVED = "callback_phone_saved"
     private const val KEY_CITY_SAVED = "callback_city_saved"
-    private const val KEY_CONTACT_REQUIRED_V2_DONE = "contact_required_v2_done"
+    private const val KEY_NAME_SAVED = "callback_name_saved"
+    private const val KEY_CONTACT_REQUIRED_V3_DONE = "contact_required_v3_done"
     private val IndianMobilePattern = Regex("^[6-9]\\d{9}$")
 
     fun getSavedPhone(context: Context): String {
@@ -221,17 +246,24 @@ object AdminMonitor {
             .orEmpty()
     }
 
+    fun getSavedName(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_NAME_SAVED, "")
+            .orEmpty()
+    }
+
     /**
-     * Mandatory gate for BOTH new and existing users (app & web).
-     * Forces re-entry if either valid 10-digit Indian phone OR city/address is missing,
-     * or if the user had only seen/skipped the old v1 optional prompt.
+     * Mandatory gate for BOTH new and existing users.
+     * Forces completion if Full Name, valid 10-digit Indian mobile, OR City/Address is missing.
      */
     fun shouldShowMandatoryContactGate(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedName = prefs.getString(KEY_NAME_SAVED, "").orEmpty().trim()
         val savedPhone = prefs.getString(KEY_PHONE_SAVED, "").orEmpty()
         val savedCity = prefs.getString(KEY_CITY_SAVED, "").orEmpty().trim()
-        val v2Done = prefs.getBoolean(KEY_CONTACT_REQUIRED_V2_DONE, false)
-        return !v2Done || !IndianMobilePattern.matches(savedPhone) || savedCity.length < 2
+        val v3Done = prefs.getBoolean(KEY_CONTACT_REQUIRED_V3_DONE, false)
+        return !v3Done || savedName.length < 2 || !IndianMobilePattern.matches(savedPhone) || savedCity.length < 5
     }
 
     fun saveContactAndSync(
@@ -241,27 +273,29 @@ object AdminMonitor {
         city: String,
         studentName: String = "",
     ) {
+        val cleanName = studentName.trim().take(60)
         val cleanDigits = phoneDigits.filter { it.isDigit() }
             .removePrefix("91")
             .takeLast(10)
-        val cleanCity = city.trim().take(80)
-        if (!IndianMobilePattern.matches(cleanDigits) || cleanCity.length < 2) return
+        val cleanCity = city.trim().take(120)
+        if (cleanName.length < 2 || !IndianMobilePattern.matches(cleanDigits) || cleanCity.length < 5) return
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit {
+                putString(KEY_NAME_SAVED, cleanName)
                 putString(KEY_PHONE_SAVED, cleanDigits)
                 putString(KEY_CITY_SAVED, cleanCity)
-                putBoolean(KEY_CONTACT_REQUIRED_V2_DONE, true)
+                putBoolean(KEY_CONTACT_REQUIRED_V3_DONE, true)
             }
         _contactGateRequired.value = false
         reportActivity(
             context = context,
             email = email,
             screen = "App Contact Gate",
-            action = "Submitted required mobile & city",
+            action = "Submitted required name, mobile & address",
             phone = cleanDigits,
             city = cleanCity,
-            studentName = studentName,
+            studentName = cleanName,
             force = true,
         )
     }
@@ -278,8 +312,9 @@ object AdminMonitor {
         force: Boolean = false,
     ) {
         val cleanEmail = email.trim().lowercase()
-        if (isAdminEmail(cleanEmail)) return
-        val hasEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@")
+        // Never send anonymous APP activity — prevents unauthenticated "App Visitor" ghost records
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@") || isAdminEmail(cleanEmail)) return
+
         val appCtx = context.applicationContext ?: context
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val source = prefs.getString(KEY_SOURCE, "").orEmpty().ifBlank { "unknown" }
@@ -292,30 +327,16 @@ object AdminMonitor {
         lastActivityKey = key
         lastActivityTimeMs = now
 
-        val pendingLinkedVisitor = if (hasEmail) {
-            prefs.getString("anon_app_visitor_id", null)?.trim().orEmpty()
-        } else ""
-
-        val visitorId = if (!hasEmail) {
-            val existing = prefs.getString("anon_app_visitor_id", null)
-            if (!existing.isNullOrBlank()) {
-                existing
-            } else {
-                val created = "app_${java.util.UUID.randomUUID().toString().replace("-", "").take(12)}"
-                prefs.edit { putString("anon_app_visitor_id", created) }
-                created
-            }
-        } else ""
+        val pendingLinkedVisitor = prefs.getString("anon_app_visitor_id", null)?.trim().orEmpty()
 
         scope.launch {
             runCatching {
+                val idToken = runCatching {
+                    Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+                }.getOrNull()
                 val payload = JSONObject().apply {
-                    if (hasEmail) {
-                        put("email", cleanEmail)
-                        if (pendingLinkedVisitor.isNotBlank()) put("linkedVisitorId", pendingLinkedVisitor)
-                    } else {
-                        put("visitorId", visitorId)
-                    }
+                    put("email", cleanEmail)
+                    if (pendingLinkedVisitor.isNotBlank()) put("linkedVisitorId", pendingLinkedVisitor)
                     put("platform", "APP")
                     put("screen", screen.take(60))
                     put("action", action.take(100))
@@ -323,15 +344,22 @@ object AdminMonitor {
                     put("appVersion", BuildConfig.VERSION_NAME)
                     if (unpaidReason.isNotBlank()) put("unpaidReason", unpaidReason.take(80))
                     if (phone.isNotBlank()) put("phone", phone.take(15))
-                    if (city.isNotBlank()) put("city", city.take(80))
+                    if (city.isNotBlank()) put("city", city.take(120))
                     if (studentName.isNotBlank()) put("studentName", studentName.take(60))
                 }
-                val (code, _) = httpRequest(
+                val (code, respBody) = httpRequest(
                     urlStr = "${backendBaseUrl()}/telemetry/event",
                     method = "POST",
                     bodyJson = payload.toString(),
-                    bearerToken = null,
+                    bearerToken = idToken,
                 )
+                if (code == 403 && respBody.contains("\"blocked\":true")) {
+                    val reason = runCatching { JSONObject(respBody).optString("error") }
+                        .getOrDefault("Your account has been blocked by the administrator.")
+                    _isAccountBlocked.value = true
+                    _blockReason.value = reason.ifBlank { "Your account has been blocked by the administrator." }
+                    return@launch
+                }
                 if (code in 200..299 && pendingLinkedVisitor.isNotBlank()) {
                     prefs.edit { remove("anon_app_visitor_id") }
                 }
@@ -486,6 +514,13 @@ object AdminMonitor {
                         val planLabel = runCatching { JSONObject(body).optString("plan") }.getOrDefault("")
                         if (restoredDays > 0) "Unpaused ${identifier.trim()} → $restoredDays day(s) ($planLabel)"
                         else "Unpaused & reactivated ${identifier.trim()}"
+                    }
+                    "block" -> "Blocked ${identifier.trim()} from entering app/website"
+                    "unblock" -> "Unblocked ${identifier.trim()}"
+                    "delete" -> "Removed ${identifier.trim()} permanently"
+                    "cleanup_app_visitors" -> {
+                        val count = runCatching { JSONObject(body).optInt("deletedCount", 0) }.getOrDefault(0)
+                        "Cleaned $count ghost unauthenticated app visitor record(s)"
                     }
                     else -> "Access paused for ${identifier.trim()}"
                 }
@@ -1186,6 +1221,7 @@ object AdminMonitor {
                             unpaidReason = o.optString("unpaidReason"),
                             unpaidFeedback = o.optString("unpaidFeedback"),
                             phone = o.optString("phone"),
+                            phoneVerified = o.optBoolean("phoneVerified", false),
                             phoneCapturedAtMs = o.optLong("phoneCapturedAtMs", 0L),
                             city = o.optString("city"),
                             checkoutAttempts = o.optInt("checkoutAttempts", 0),
@@ -1193,6 +1229,8 @@ object AdminMonitor {
                             isAnonymousVisitor = o.optBoolean("isAnonymousVisitor", false),
                             canUnpause = o.optBoolean("canUnpause", false),
                             pausedRemainingDays = o.optInt("pausedRemainingDays", 0),
+                            blocked = o.optBoolean("blocked", false),
+                            blockReason = o.optString("blockReason"),
                         )
                     )
                 }
@@ -1232,6 +1270,8 @@ object AdminMonitor {
                 openedCheckoutUnpaid = funnelObj.optInt("openedCheckoutUnpaid", 0),
                 viewedPaywallUnpaid = funnelObj.optInt("viewedPaywallUnpaid", 0),
                 pausedUsers = funnelObj.optInt("pausedUsers", statsObj.optInt("revokedCount", 0)),
+                blockedUsers = funnelObj.optInt("blockedUsers", 0),
+                ghostAppVisitors = funnelObj.optInt("ghostAppVisitors", 0),
                 contactsCollected = funnelObj.optInt("contactsCollected", 0),
                 topUnpaidReasons = topReasonsMap,
             ),

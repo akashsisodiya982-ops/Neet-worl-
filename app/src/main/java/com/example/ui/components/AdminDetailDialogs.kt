@@ -297,7 +297,13 @@ private fun DetailedAdminUserCard(
             }
 
             DetailMetaLine("Platform", "${user.platform} • App: ${user.appVersion.ifBlank { "—" }}")
-            DetailMetaLine("Plan & Status", "${user.plan} (${user.status})")
+            DetailMetaLine("Plan & Status", "${user.plan} (${if (user.blocked) "BLOCKED" else user.status})")
+            if (user.blocked && user.blockReason.isNotBlank()) {
+                DetailMetaLine("Block Reason", user.blockReason)
+            }
+            if (user.phone.isNotBlank()) {
+                DetailMetaLine("Mobile OTP", if (user.phoneVerified) "OTP VERIFIED ✓" else "Not OTP verified yet")
+            }
             DetailMetaLine(
                 "Paid Amount",
                 when {

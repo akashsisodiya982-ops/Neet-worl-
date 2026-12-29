@@ -52,6 +52,15 @@ fun ContactPhonePromptDialog(
     initialCity: String = "",
     initialName: String = "",
     mandatory: Boolean = true,
+    requirePhoneOtp: Boolean = false,
+    isPhoneVerified: Boolean = false,
+    otpSending: Boolean = false,
+    otpVerifying: Boolean = false,
+    otpCodeSent: Boolean = false,
+    otpInfoMessage: String? = null,
+    otpErrorMessage: String? = null,
+    onSendOtp: ((phoneDigits: String, forceResend: Boolean) -> Unit)? = null,
+    onVerifyOtp: ((otpCode: String) -> Unit)? = null,
     onSubmit: (phoneDigits: String, city: String, name: String) -> Unit,
     onSkip: (() -> Unit)? = null,
 ) {
@@ -59,6 +68,8 @@ fun ContactPhonePromptDialog(
     var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone.filter { it.isDigit() }.take(10)) }
     var cityInput by remember(initialCity) { mutableStateOf(initialCity) }
     var nameInput by remember(initialName) { mutableStateOf(initialName) }
+    var otpInput by remember { mutableStateOf("") }
+    var nameError by remember { mutableStateOf<String?>(null) }
     var phoneError by remember { mutableStateOf<String?>(null) }
     var cityError by remember { mutableStateOf<String?>(null) }
 
@@ -143,10 +154,15 @@ fun ContactPhonePromptDialog(
 
                 OutlinedTextField(
                     value = nameInput,
-                    onValueChange = { nameInput = it.take(50) },
-                    label = { Text(if (isHindi) "आपका नाम (वैकल्पिक)" else "Your Name (Optional)") },
+                    onValueChange = {
+                        nameInput = it.take(60)
+                        nameError = null
+                    },
+                    label = { Text(if (isHindi) "आपका पूरा नाम *" else "Your Full Name *") },
                     leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                     singleLine = true,
+                    isError = nameError != null,
+                    supportingText = nameError?.let { msg -> { Text(msg) } },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,14 +199,14 @@ fun ContactPhonePromptDialog(
                 OutlinedTextField(
                     value = cityInput,
                     onValueChange = { raw ->
-                        cityInput = raw.take(80)
+                        cityInput = raw.take(120)
                         cityError = null
                     },
                     label = {
-                        Text(if (isHindi) "शहर / जिला / पूरा पता *" else "City / District / Address *")
+                        Text(if (isHindi) "शहर / जिला / पूरा पता *" else "Full City / District / Address *")
                     },
                     leadingIcon = { Icon(Icons.Rounded.LocationCity, contentDescription = null) },
-                    placeholder = { Text(if (isHindi) "जैसे: कोटा, राजस्थान" else "e.g. Kota, Rajasthan") },
+                    placeholder = { Text(if (isHindi) "जैसे: विज्ञान नगर, कोटा, राजस्थान" else "e.g. Vigyan Nagar, Kota, Rajasthan") },
                     singleLine = true,
                     isError = cityError != null,
                     supportingText = cityError?.let { msg -> { Text(msg) } },
@@ -199,6 +215,125 @@ fun ContactPhonePromptDialog(
                         .fillMaxWidth()
                         .testTag("contact_city_input"),
                 )
+
+                if (onSendOtp != null && onVerifyOtp != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isPhoneVerified) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPhoneVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = if (isPhoneVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = when {
+                                        isPhoneVerified && isHindi -> "मोबाइल OTP सत्यापित ✓"
+                                        isPhoneVerified -> "Mobile OTP Verified ✓"
+                                        requirePhoneOtp && isHindi -> "मोबाइल SMS OTP सत्यापन (अनिवार्य *)"
+                                        requirePhoneOtp -> "Mobile SMS OTP Verification (Required *)"
+                                        isHindi -> "मोबाइल SMS OTP सत्यापन (वैकल्पिक)"
+                                        else -> "Mobile SMS OTP Verification (Optional)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPhoneVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+
+                            if (!isPhoneVerified) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!IndianMobileRegex.matches(phoneInput)) {
+                                            phoneError = if (isHindi) {
+                                                "पहले सही 10 अंकों का मोबाइल नंबर लिखें।"
+                                            } else {
+                                                "Enter a valid 10-digit Indian mobile number first."
+                                            }
+                                        } else {
+                                            onSendOtp(phoneInput, otpCodeSent)
+                                        }
+                                    },
+                                    enabled = !otpSending && !otpVerifying,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("contact_send_otp_button"),
+                                ) {
+                                    Text(
+                                        when {
+                                            otpSending -> if (isHindi) "OTP भेजा जा रहा है..." else "Sending OTP..."
+                                            otpCodeSent -> if (isHindi) "OTP दोबारा भेजें" else "Resend SMS OTP"
+                                            else -> if (isHindi) "SMS OTP भेजें" else "Send SMS OTP"
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                if (otpCodeSent) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = otpInput,
+                                            onValueChange = { otpInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                                            label = { Text(if (isHindi) "6 अंकों का OTP" else "6-digit OTP") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("contact_otp_input"),
+                                        )
+                                        Button(
+                                            onClick = { onVerifyOtp(otpInput) },
+                                            enabled = !otpVerifying && otpInput.length == 6,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("contact_verify_otp_button"),
+                                        ) {
+                                            Text(if (otpVerifying) "..." else if (isHindi) "जांचें" else "Verify")
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!otpInfoMessage.isNullOrBlank()) {
+                                Text(
+                                    text = otpInfoMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (!otpErrorMessage.isNullOrBlank()) {
+                                Text(
+                                    text = otpErrorMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,10 +351,20 @@ fun ContactPhonePromptDialog(
                             Text(if (isHindi) "बंद करें" else "Cancel")
                         }
                     }
+                    val otpBlocked = requirePhoneOtp && !isPhoneVerified
                     Button(
                         onClick = {
+                            val cleanName = nameInput.trim()
                             val cleanCity = cityInput.trim()
                             var valid = true
+                            if (cleanName.length < 2) {
+                                nameError = if (isHindi) {
+                                    "कृपया अपना पूरा नाम लिखें।"
+                                } else {
+                                    "Please enter your full name."
+                                }
+                                valid = false
+                            }
                             if (!IndianMobileRegex.matches(phoneInput)) {
                                 phoneError = if (isHindi) {
                                     "कृपया सही 10 अंकों का मोबाइल नंबर लिखें।"
@@ -228,18 +373,19 @@ fun ContactPhonePromptDialog(
                                 }
                                 valid = false
                             }
-                            if (cleanCity.length < 2) {
+                            if (cleanCity.length < 5) {
                                 cityError = if (isHindi) {
-                                    "कृपया अपना शहर या पता लिखें।"
+                                    "कृपया शहर / पूरा पता लिखें (कम से कम 5 अक्षर)।"
                                 } else {
-                                    "Please enter your city or address."
+                                    "Please enter your full city or address (at least 5 characters)."
                                 }
                                 valid = false
                             }
-                            if (valid) {
-                                onSubmit(phoneInput, cleanCity, nameInput.trim())
+                            if (valid && !otpBlocked) {
+                                onSubmit(phoneInput, cleanCity, cleanName)
                             }
                         },
+                        enabled = !otpBlocked,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(if (mandatory) 1f else 1.4f)

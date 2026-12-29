@@ -838,16 +838,16 @@
         <button type="button" id="contactModalClose" class="modal-close" aria-label="Close popup" style="display:none;">✕</button>
       </div>
       <p class="modal-desc"
-         data-en="Please enter your valid 10-digit mobile / WhatsApp number and City / Address to continue on Prof. NEET. This step is mandatory for all new and existing students."
-         data-hi="Prof. NEET पर आगे बढ़ने के लिए अपना सही 10 अंकों का मोबाइल / WhatsApp नंबर और शहर / पता भरना अनिवार्य है। यह सभी नए और पुराने छात्रों के लिए ज़रूरी है।">
-        Please enter your valid 10-digit mobile / WhatsApp number and City / Address to continue on Prof. NEET. This step is mandatory for all new and existing students.
+         data-en="Before entering Prof. NEET, please fill your Full Name, 10-digit Mobile / WhatsApp Number, and Full City / Address. This step cannot be skipped."
+         data-hi="Prof. NEET वेबसाइट में आगे बढ़ने से पहले अपना पूरा नाम, 10 अंकों का मोबाइल / WhatsApp नंबर और शहर / पूरा पता भरना अनिवार्य है। इसे skip नहीं किया जा सकता।">
+        Before entering Prof. NEET, please fill your Full Name, 10-digit Mobile / WhatsApp Number, and Full City / Address. This step cannot be skipped.
       </p>
       <form id="contactModalForm">
         <label class="modal-label" for="visitorNameInput"
-               data-en="Your Name (Optional)"
-               data-hi="आपका नाम (वैकल्पिक)">Your Name (Optional)</label>
-        <input id="visitorNameInput" class="modal-input" type="text" maxlength="50" autocomplete="name"
-               placeholder="e.g. Rohan Sharma" />
+               data-en="Your Full Name *"
+               data-hi="आपका पूरा नाम *">Your Full Name *</label>
+        <input id="visitorNameInput" class="modal-input" type="text" maxlength="60" autocomplete="name"
+               placeholder="e.g. Rohan Sharma" required />
 
         <label class="modal-label" for="visitorPhoneInput"
                data-en="Mobile / WhatsApp Number *"
@@ -859,10 +859,10 @@
         </div>
 
         <label class="modal-label" for="visitorCityInput"
-               data-en="City / District / Address *"
-               data-hi="शहर / जिला / पूरा पता *">City / District / Address *</label>
-        <input id="visitorCityInput" class="modal-input" type="text" maxlength="80" autocomplete="address-level2"
-               placeholder="e.g. Kota, Rajasthan" required />
+               data-en="Full City / District / Address *"
+               data-hi="शहर / जिला / पूरा पता *">Full City / District / Address *</label>
+        <input id="visitorCityInput" class="modal-input" type="text" maxlength="120" autocomplete="street-address"
+               placeholder="e.g. Vigyan Nagar, Kota, Rajasthan" required />
 
         <p id="contactModalError" class="modal-error"></p>
         <p id="contactModalSuccess" class="modal-success"
@@ -1110,13 +1110,17 @@
 
       // Show gentle first-time visitor welcome bar once (after mandatory contact gate is completed)
       try {
-        if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar && localStorage.getItem("prof_neet_contact_required_v2") === "1") {
+        if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar && localStorage.getItem("prof_neet_contact_required_v3") === "1") {
           welcomeBar.classList.add("open");
         }
       } catch (e) {}
 
-      // Track real website activity events
-      trackEvent("Website Home", "Opened website");
+      // Only send website open tracking once mandatory v3 contact gate is completed
+      try {
+        if (localStorage.getItem("prof_neet_contact_required_v3") === "1") {
+          trackEvent("Website Home", "Opened website");
+        }
+      } catch (e) {}
 
       var dlBtn = document.getElementById("heroDownloadBtn");
       if (dlBtn) {
@@ -1161,8 +1165,8 @@
         });
       }
 
-      // Mandatory Mobile + City/Address Gate (applies to ALL new and existing visitors)
-      var CONTACT_REQUIRED_KEY = "prof_neet_contact_required_v2";
+      // Mandatory Full Name + Mobile + Full Address Gate (applies to ALL new and existing visitors)
+      var CONTACT_REQUIRED_KEY = "prof_neet_contact_required_v3";
       var SAVED_PHONE_KEY = "prof_neet_saved_phone";
       var SAVED_CITY_KEY = "prof_neet_saved_city";
       var SAVED_NAME_KEY = "prof_neet_saved_name";
@@ -1181,9 +1185,10 @@
       function needsMandatoryContact() {
         try {
           var done = localStorage.getItem(CONTACT_REQUIRED_KEY) === "1";
+          var name = (localStorage.getItem(SAVED_NAME_KEY) || "").trim();
           var phone = (localStorage.getItem(SAVED_PHONE_KEY) || "").replace(/\D/g, "");
           var city = (localStorage.getItem(SAVED_CITY_KEY) || "").trim();
-          return !done || !/^[6-9]\d{9}$/.test(phone) || city.length < 2;
+          return !done || name.length < 2 || !/^[6-9]\d{9}$/.test(phone) || city.length < 5;
         } catch (e) {
           return true;
         }
@@ -1246,8 +1251,18 @@
         contactForm.addEventListener("submit", function (ev) {
           ev.preventDefault();
           var isHindi = document.documentElement.lang === "hi";
+          var visitorName = (contactNameInput && contactNameInput.value ? contactNameInput.value : "").trim();
           var digits = (contactPhoneInput && contactPhoneInput.value ? contactPhoneInput.value : "").replace(/\D/g, "");
           var city = (contactCityInput && contactCityInput.value ? contactCityInput.value : "").trim();
+          if (visitorName.length < 2) {
+            if (contactError) {
+              contactError.textContent = isHindi
+                ? "कृपया अपना पूरा नाम दर्ज करें।"
+                : "Please enter your full name.";
+              contactError.style.display = "block";
+            }
+            return;
+          }
           if (!/^[6-9]\d{9}$/.test(digits)) {
             if (contactError) {
               contactError.textContent = isHindi
@@ -1257,18 +1272,17 @@
             }
             return;
           }
-          if (city.length < 2) {
+          if (city.length < 5) {
             if (contactError) {
               contactError.textContent = isHindi
-                ? "कृपया अपना शहर या पूरा पता दर्ज करें।"
-                : "Please enter your city, district, or address.";
+                ? "कृपया अपना शहर, जिला या पूरा पता दर्ज करें (कम से कम 5 अक्षर)।"
+                : "Please enter your full city, district, or address (at least 5 characters).";
               contactError.style.display = "block";
             }
             return;
           }
           if (contactError) contactError.style.display = "none";
-          var visitorName = contactNameInput && contactNameInput.value ? contactNameInput.value.trim() : "";
-          trackEvent("Website Contact Gate", "Submitted required mobile & city", "", {
+          trackEvent("Website Contact Gate", "Submitted required name, mobile & address", "", {
             phone: digits,
             city: city,
             studentName: visitorName
@@ -1278,7 +1292,7 @@
             localStorage.setItem(CONTACT_REQUIRED_KEY, "1");
             localStorage.setItem(SAVED_PHONE_KEY, digits);
             localStorage.setItem(SAVED_CITY_KEY, city);
-            if (visitorName) localStorage.setItem(SAVED_NAME_KEY, visitorName);
+            localStorage.setItem(SAVED_NAME_KEY, visitorName);
           } catch (e) {}
           setTimeout(function () { closeContactModal(true); }, 600);
         });
