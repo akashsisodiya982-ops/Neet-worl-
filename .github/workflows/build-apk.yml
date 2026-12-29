@@ -289,18 +289,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
-          RELEASE_TAG="v1.0.${RUN_NUMBER}"
-          RELEASE_TITLE="Prof. NEET ${RELEASE_TAG}"
+          APP_VERSION_NAME="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          APP_VERSION_CODE="$(grep -E 'versionCode[[:space:]]*=' app/build.gradle.kts | head -n 1 | grep -oE '[0-9]+' | head -n 1)"
+          APP_VERSION_NAME="${APP_VERSION_NAME:-1.6}"
+          APP_VERSION_CODE="${APP_VERSION_CODE:-7}"
+          RELEASE_TAG="v${APP_VERSION_NAME}-r${RUN_NUMBER}"
+          RELEASE_TITLE="Prof. NEET v${APP_VERSION_NAME} (Build ${APP_VERSION_CODE})"
+          RELEASE_NOTES="Latest signed Prof. NEET APK update (versionCode=${APP_VERSION_CODE}, versionName=${APP_VERSION_NAME}, Run #${RUN_NUMBER}). Tap Download to install over your existing app — your data stays safe."
           cp app/build/outputs/apk/release/app-release.apk Prof-NEET.apk
-          echo "Publishing ${RELEASE_TITLE} (Prof-NEET.apk) as Latest release..."
+          echo "Publishing ${RELEASE_TITLE} as ${RELEASE_TAG} (Prof-NEET.apk) as Latest release..."
           if gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" Prof-NEET.apk --repo "${GITHUB_REPOSITORY}" --clobber
-            gh release edit "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" --latest
+            gh release edit "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
           else
             gh release create "$RELEASE_TAG" Prof-NEET.apk \
               --repo "${GITHUB_REPOSITORY}" \
               --title "$RELEASE_TITLE" \
-              --notes "Auto-built signed Prof. NEET Website Release APK (Run #${RUN_NUMBER})." \
+              --notes "$RELEASE_NOTES" \
               --latest
           fi
-          echo "Done! Website Download button now serves ${RELEASE_TAG} (Prof-NEET.apk)."
+          echo "Done! Website Download button & in-app updater now serve ${RELEASE_TAG} (Prof-NEET.apk)."

@@ -243,10 +243,10 @@ data class AppFeatureFlags(
 )
 
 data class RemoteAppConfig(
-    val latestVersionCode: Int = 6,
-    val latestVersionName: String = "1.5",
-    val updateTitle: String = "Prof. NEET Update Available",
-    val updateMessage: String = "Bug fixes, upgraded 3D Virtual Lab, and better AI Mentor controls.",
+    val latestVersionCode: Int = 7,
+    val latestVersionName: String = "1.6",
+    val updateTitle: String = "Prof. NEET v1.6 Update Available",
+    val updateMessage: String = "Required Phone & City verification, always-on update notifications, and Admin panel fixes.",
     val apkDownloadUrl: String = "https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk",
     val forceUpdate: Boolean = false,
     val aiVirtualLabDailyFreeLimit: Int = 5,

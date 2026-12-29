@@ -105,6 +105,12 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
 
   const email = normalizeEmail(body?.email);
   if (!email) return jsonResponse({ ok: false, error: "Invalid email" }, 400);
+  if (isAdminEmail(email)) {
+    if (typeof env.SUBSCRIPTIONS.delete === "function") {
+      await env.SUBSCRIPTIONS.delete(`user:${email}`);
+    }
+    return jsonResponse({ ok: true, ignored: "admin", hasPhone: true, hasCity: true }, 200);
+  }
 
   const rawSource = String(body?.source || "").trim().toLowerCase();
   const source = VALID_SOURCES.has(rawSource) ? rawSource : "";
@@ -160,7 +166,15 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
     await env.SUBSCRIPTIONS.delete(`visitor:${linkedVisitorId}`);
   }
 
-  return jsonResponse({ ok: true, source: finalSource }, 200);
+  return jsonResponse(
+    {
+      ok: true,
+      source: finalSource,
+      hasPhone: Boolean(normalizeIndianPhone(record.phone)),
+      hasCity: String(record.city || "").trim().length >= 2,
+    },
+    200
+  );
 }
 
 async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) {
@@ -183,6 +197,12 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const visitorId = VISITOR_ID_RE.test(rawVisitor) ? rawVisitor : "";
   if (!email && !visitorId) {
     return jsonResponse({ ok: false, error: "Missing email or visitorId" }, 400);
+  }
+  if (email && isAdminEmail(email)) {
+    if (typeof env.SUBSCRIPTIONS.delete === "function") {
+      await env.SUBSCRIPTIONS.delete(`user:${email}`);
+    }
+    return jsonResponse({ ok: true, ignored: "admin", phoneSaved: false, citySaved: false }, 200);
   }
 
   const platform = String(body?.platform || "APP").toUpperCase() === "WEB" ? "WEB" : "APP";
@@ -432,7 +452,7 @@ async function handleAdminSummary(env, jsonResponse) {
     })
   );
   for (const item of userRecords) {
-    if (!item || !item.email) continue;
+    if (!item || !item.email || isAdminEmail(item.email)) continue;
     const d = item.data;
     const platforms = normalizePlatformArray(d.platforms, d.lastPlatform || "APP");
     userMap.set(item.email, {
@@ -479,7 +499,7 @@ async function handleAdminSummary(env, jsonResponse) {
     })
   );
   for (const item of subRecords) {
-    if (!item || !item.email) continue;
+    if (!item || !item.email || isAdminEmail(item.email)) continue;
     const sub = item.data;
     const expiresAtMs = Number(sub.expiresAtMs || 0);
     const active = sub.active === true && expiresAtMs > now;
@@ -668,9 +688,9 @@ async function handleAdminSummary(env, jsonResponse) {
     });
   }
 
-  const allUsers = [...userMap.values(), ...anonVisitors].sort(
-    (a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0)
-  );
+  const allUsers = [...userMap.values(), ...anonVisitors]
+    .filter((u) => !isAdminEmail(u.email))
+    .sort((a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0));
 
   let verifiedTrialActiveCount = 0;
   let verifiedMonthlyActiveCount = 0;
@@ -1138,6 +1158,10 @@ function suggestFix(feature, message) {
     return "Admin → AI tab kholen: Groq/OpenRouter free keys aur cooldown status check karein; tab tak Firebase Gemini free tier backup active hai.";
   }
   return "Error detail aur APK version check karke affected feature test karein.";
+}
+
+function isAdminEmail(raw) {
+  return normalizeEmail(raw) === ADMIN_EMAIL;
 }
 
 function normalizeEmail(raw) {

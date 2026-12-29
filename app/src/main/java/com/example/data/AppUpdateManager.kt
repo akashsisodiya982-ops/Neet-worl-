@@ -45,7 +45,7 @@ object AppUpdateManager {
     private const val TAG = "AppUpdateManager"
     private const val PREFS_NAME = "prof_neet_app_config_prefs"
     private const val KEY_CACHED_CONFIG = "cached_remote_app_config"
-    private const val KEY_DISMISSED_VERSION = "dismissed_update_version"
+    private val ReleaseVersionCodeRegex = Regex("versionCode\\s*=\\s*(\\d+)", RegexOption.IGNORE_CASE)
     private const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/akashsisodiya982-ops/Neet-worl-/releases/latest"
     const val DEFAULT_APK_URL =
@@ -58,6 +58,9 @@ object AppUpdateManager {
 
     private val _updateNotice = MutableStateFlow<AppUpdateNotice?>(null)
     val updateNotice: StateFlow<AppUpdateNotice?> = _updateNotice.asStateFlow()
+
+    // Session-only dismissal: banner/dialog returns on every fresh app open until updated
+    private var sessionDismissedKey: String = ""
 
     private fun backendBaseUrl(): String {
         val raw = BuildConfig.PAYMENT_VERIFY_URL.trim()
@@ -132,8 +135,10 @@ object AppUpdateManager {
                         }
                     }
                     if (tag.isNotBlank()) {
+                        val parsedCode = ReleaseVersionCodeRegex.find(notes)?.groupValues?.getOrNull(1)?.toIntOrNull()
                         ghRelease = GitHubReleaseInfo(
                             tagName = tag,
+                            versionCode = parsedCode,
                             title = name.ifBlank { "Prof. NEET $tag" },
                             notes = notes.ifBlank { "New build with improvements and bug fixes." },
                             apkUrl = apkUrl.ifBlank { latestConfig.apkDownloadUrl.ifBlank { DEFAULT_APK_URL } },
@@ -154,8 +159,7 @@ object AppUpdateManager {
         githubRelease: GitHubReleaseInfo?,
         ignoreDismissed: Boolean = false,
     ) {
-        val prefs = context?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val dismissedKey = if (ignoreDismissed) "" else prefs?.getString(KEY_DISMISSED_VERSION, "").orEmpty()
+        val dismissedKey = if (ignoreDismissed) "" else sessionDismissedKey
 
         val currentCode = BuildConfig.VERSION_CODE
         val currentName = BuildConfig.VERSION_NAME
@@ -163,8 +167,10 @@ object AppUpdateManager {
         val adminHasNewer = config.latestVersionCode > currentCode ||
             compareVersionNames(config.latestVersionName, currentName) > 0
 
-        val ghHasNewer = githubRelease != null &&
-            compareVersionNames(githubRelease.tagName, currentName) > 0
+        val ghHasNewer = githubRelease != null && (
+            (githubRelease.versionCode != null && githubRelease.versionCode > currentCode) ||
+                compareVersionNames(githubRelease.tagName, currentName) > 0
+            )
 
         val notice = when {
             adminHasNewer -> {
@@ -188,7 +194,7 @@ object AppUpdateManager {
                 AppUpdateNotice(
                     versionKey = key,
                     versionName = gh.tagName.removePrefix("v").removePrefix("V"),
-                    versionCode = currentCode + 1,
+                    versionCode = gh.versionCode ?: (currentCode + 1),
                     title = gh.title,
                     releaseNotes = gh.notes,
                     apkDownloadUrl = gh.apkUrl,
@@ -204,9 +210,7 @@ object AppUpdateManager {
 
     fun dismissNotice(context: Context, notice: AppUpdateNotice) {
         if (notice.forceUpdate) return
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-            putString(KEY_DISMISSED_VERSION, notice.versionKey)
-        }
+        sessionDismissedKey = notice.versionKey
         _updateNotice.value = notice.copy(dismissed = true)
     }
 
@@ -225,8 +229,8 @@ object AppUpdateManager {
     fun parseConfig(json: JSONObject): RemoteAppConfig {
         val fObj = json.optJSONObject("features") ?: JSONObject()
         return RemoteAppConfig(
-            latestVersionCode = json.optInt("latestVersionCode", 6),
-            latestVersionName = json.optString("latestVersionName", "1.5").ifBlank { "1.5" },
+            latestVersionCode = json.optInt("latestVersionCode", 7),
+            latestVersionName = json.optString("latestVersionName", "1.6").ifBlank { "1.6" },
             updateTitle = json.optString("updateTitle", "Prof. NEET Update Available"),
             updateMessage = json.optString("updateMessage", "Bug fixes and upgraded features."),
             apkDownloadUrl = json.optString("apkDownloadUrl", DEFAULT_APK_URL)
@@ -316,6 +320,7 @@ object AppUpdateManager {
 
     private data class GitHubReleaseInfo(
         val tagName: String,
+        val versionCode: Int?,
         val title: String,
         val notes: String,
         val apkUrl: String,

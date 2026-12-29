@@ -72,6 +72,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -169,8 +172,10 @@ fun ProfNeetApp() {
     val googleAuthManager = remember { GoogleAuthManager() }
     val googleAuthState by googleAuthManager.state.collectAsStateWithLifecycle()
     val adminState by AdminMonitor.state.collectAsStateWithLifecycle()
+    val serverContactGateRequired by AdminMonitor.contactGateRequired.collectAsStateWithLifecycle()
     val remoteConfig by AppUpdateManager.appConfig.collectAsStateWithLifecycle()
     val updateNotice by AppUpdateManager.updateNotice.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val vm: ProfNeetViewModel = viewModel(
         factory = viewModelFactory {
@@ -273,14 +278,34 @@ fun ProfNeetApp() {
         }
     }
 
-    // Check for new APK updates + remote feature kill-switches on startup
-    LaunchedEffect(context) {
-        AppUpdateManager.checkForUpdates(context)
+    // Re-check for new APK updates + mandatory contact gate on every app open / foreground resume
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                AppUpdateManager.checkForUpdates(context, forceCheck = true)
+                AdminMonitor.syncLocalContactGate(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Automatically open dialog on forceUpdate
+    // Check for new APK updates + remote feature kill-switches on startup
+    LaunchedEffect(context) {
+        AppUpdateManager.checkForUpdates(context, forceCheck = true)
+    }
+
+    // Sync server-verified contact requirement into local gate state
+    LaunchedEffect(serverContactGateRequired) {
+        if (serverContactGateRequired) {
+            showContactGate = true
+        }
+    }
+
+    // Automatically open Update dialog whenever ANY newer APK exists (not just forceUpdate)
     LaunchedEffect(updateNotice, remoteConfig.features.updateBanner) {
-        if (remoteConfig.features.updateBanner && updateNotice?.forceUpdate == true) {
+        val notice = updateNotice
+        if (remoteConfig.features.updateBanner && notice != null && (!notice.dismissed || notice.forceUpdate)) {
             showUpdateDialog = true
         }
     }
@@ -292,19 +317,20 @@ fun ProfNeetApp() {
         }
     }
 
-    // Automatically prefill & verify payment + send 24h heartbeat as soon as Google Sign-In succeeds
+    // Automatically prefill & verify payment + send heartbeat (verifies phone+city server-side) as soon as Google Sign-In succeeds
     LaunchedEffect(googleAuthState.isAuthenticated, googleAuthState.email) {
         if (googleAuthState.isAuthenticated && googleAuthState.email.isNotBlank()) {
             billingManager.onAccountVerified(googleAuthState.email)
-            AdminMonitor.reportUserHeartbeat(
-                context = context,
-                email = googleAuthState.email,
-                displayName = googleAuthState.displayName,
-            )
             if (AdminMonitor.isAdminEmail(googleAuthState.email)) {
                 AdminMonitor.refreshAdminSummary(silent = true)
             } else {
                 AdminMonitor.resetAdminState()
+                AdminMonitor.reportUserHeartbeat(
+                    context = context,
+                    email = googleAuthState.email,
+                    displayName = googleAuthState.displayName,
+                    force = true,
+                )
             }
         } else {
             AdminMonitor.resetAdminState()
@@ -493,6 +519,18 @@ fun ProfNeetApp() {
                         )
                     },
                     onSkip = null,
+                )
+            }
+            val paywallNotice = updateNotice
+            if (showUpdateDialog && paywallNotice != null && remoteConfig.features.updateBanner) {
+                UpdateAvailableDialog(
+                    notice = paywallNotice,
+                    isHindi = activeLanguage == TeachingLanguage.HINDI,
+                    onDownloadClick = { AppUpdateManager.openApkDownload(context, paywallNotice.apkDownloadUrl) },
+                    onDismiss = {
+                        showUpdateDialog = false
+                        AppUpdateManager.dismissNotice(context, paywallNotice)
+                    },
                 )
             }
         }

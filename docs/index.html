@@ -1108,9 +1108,9 @@
         });
       }
 
-      // Show gentle first-time visitor welcome bar once
+      // Show gentle first-time visitor welcome bar once (after mandatory contact gate is completed)
       try {
-        if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar) {
+        if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar && localStorage.getItem("prof_neet_contact_required_v2") === "1") {
           welcomeBar.classList.add("open");
         }
       } catch (e) {}

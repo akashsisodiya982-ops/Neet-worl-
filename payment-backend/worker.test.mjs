@@ -554,6 +554,8 @@ test("GET /app/config returns feature switches and update metadata; admin config
   assert.equal(cfgBody.ok, true);
   assert.equal(cfgBody.appConfig.features.aiVirtualLab, true);
   assert.equal(cfgBody.appConfig.features.updateBanner, true);
+  assert.equal(cfgBody.appConfig.latestVersionCode, 7);
+  assert.equal(cfgBody.appConfig.latestVersionName, "1.6");
   assert.equal(cfgBody.appConfig.aiVirtualLabDailyFreeLimit, 5);
   assert.ok(cfgBody.appConfig.apkDownloadUrl.startsWith("https://"));
 
@@ -1060,3 +1062,62 @@ test("APP-only anonymous visitor stays APP (not APP+WEB), saves city, and merges
   assert.equal(merged.phone, "9876543210");
   assert.equal(merged.city, "Indore, MP");
 });
+
+test("Admin email is excluded from all user counts/telemetry, heartbeat reports hasPhone/hasCity, and stale app:config upgrades to v1.6", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary } = await import("./admin.js");
+
+  // Seed legacy Admin user + subscription + stale app:config
+  await env.SUBSCRIPTIONS.put(
+    "user:akashsisodiya982@gmail.com",
+    JSON.stringify({ email: "akashsisodiya982@gmail.com", displayName: "Admin", platforms: ["APP"], lastSeenMs: Date.now() })
+  );
+  await env.SUBSCRIPTIONS.put(
+    "email:akashsisodiya982@gmail.com",
+    JSON.stringify({ active: true, plan: "Prof. NEET Pro (Trial)", expiresAtMs: Date.now() + 86400000, updatedAtMs: Date.now() })
+  );
+  await env.SUBSCRIPTIONS.put(
+    "app:config",
+    JSON.stringify({ latestVersionCode: 6, latestVersionName: "1.5", forceUpdate: false })
+  );
+
+  // Heartbeat from Admin is ignored and deletes legacy user:admin entry
+  const adminHb = await worker.fetch(
+    new Request("https://verify.example/telemetry/user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "akashsisodiya982@gmail.com", displayName: "Admin" }),
+    }),
+    env
+  );
+  assert.equal((await adminHb.json()).ignored, "admin");
+  assert.equal(await env.SUBSCRIPTIONS.get("user:akashsisodiya982@gmail.com", "json"), null);
+
+  // Normal student heartbeat returns hasPhone=false, hasCity=false
+  const studentHb = await worker.fetch(
+    new Request("https://verify.example/telemetry/user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "realstudent@example.com", displayName: "Priya" }),
+    }),
+    env
+  );
+  const studentData = await studentHb.json();
+  assert.equal(studentData.hasPhone, false);
+  assert.equal(studentData.hasCity, false);
+
+  // Admin summary excludes Admin completely from totalUsers and users[]
+  const summary = await (
+    await handleAdminSummary(env, (payload, status = 200) => new Response(JSON.stringify(payload), { status }))
+  ).json();
+  assert.equal(summary.stats.totalUsers, 1);
+  assert.equal(summary.users.length, 1);
+  assert.equal(summary.users[0].email, "realstudent@example.com");
+
+  // /app/config automatically serves v1.6 (versionCode 7, forceUpdate true) over stale v1.5 KV record
+  const cfg = await (await worker.fetch(new Request("https://verify.example/app/config"), env)).json();
+  assert.equal(cfg.appConfig.latestVersionCode, 7);
+  assert.equal(cfg.appConfig.latestVersionName, "1.6");
+  assert.equal(cfg.appConfig.forceUpdate, true);
+});
+

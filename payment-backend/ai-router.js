@@ -73,12 +73,12 @@ export const DEFAULT_APK_DOWNLOAD_URL =
 
 export function defaultAppConfig() {
   return {
-    latestVersionCode: 6,
-    latestVersionName: "1.5",
-    updateTitle: "Prof. NEET Update Available",
-    updateMessage: "Bug fixes, upgraded 3D-shaded Virtual Lab, and better AI Mentor controls.",
+    latestVersionCode: 7,
+    latestVersionName: "1.6",
+    updateTitle: "Prof. NEET v1.6 Update Available",
+    updateMessage: "Required Phone & City verification, always-on update notifications, and Admin panel accuracy fixes. Tap Download APK to update safely.",
     apkDownloadUrl: DEFAULT_APK_DOWNLOAD_URL,
-    forceUpdate: false,
+    forceUpdate: true,
     aiVirtualLabDailyFreeLimit: 5,
     features: {
       aiVirtualLab: true,
@@ -1525,9 +1525,16 @@ async function loadAppConfig(kv) {
   const base = defaultAppConfig();
   if (!kv) return base;
   const stored = (await kv.get(APP_CONFIG_KEY, "json")) || {};
+  const storedCode = Number(stored.latestVersionCode || 0);
+  const useBaseVersion = storedCode < base.latestVersionCode;
   return {
     ...base,
     ...stored,
+    latestVersionCode: useBaseVersion ? base.latestVersionCode : storedCode,
+    latestVersionName: useBaseVersion ? base.latestVersionName : (stored.latestVersionName || base.latestVersionName),
+    updateTitle: useBaseVersion ? base.updateTitle : (stored.updateTitle || base.updateTitle),
+    updateMessage: useBaseVersion ? base.updateMessage : (stored.updateMessage || base.updateMessage),
+    forceUpdate: useBaseVersion ? base.forceUpdate : Boolean(stored.forceUpdate),
     features: {
       ...base.features,
       ...(stored.features && typeof stored.features === "object" ? stored.features : {}),

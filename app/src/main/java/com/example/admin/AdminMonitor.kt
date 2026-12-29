@@ -54,6 +54,13 @@ object AdminMonitor {
     private val _state = MutableStateFlow(AdminUiState())
     val state: StateFlow<AdminUiState> = _state.asStateFlow()
 
+    private val _contactGateRequired = MutableStateFlow(false)
+    val contactGateRequired: StateFlow<Boolean> = _contactGateRequired.asStateFlow()
+
+    fun syncLocalContactGate(context: Context) {
+        _contactGateRequired.value = shouldShowMandatoryContactGate(context)
+    }
+
     private fun backendBaseUrl(): String {
         val rawVerify = BuildConfig.PAYMENT_VERIFY_URL.trim()
         if (rawVerify.startsWith("https://", ignoreCase = true)) {
@@ -145,7 +152,7 @@ object AdminMonitor {
         force: Boolean = false,
     ) {
         val cleanEmail = email.trim().lowercase()
-        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) return
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@") || isAdminEmail(cleanEmail)) return
         val appCtx = context.applicationContext ?: context
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -166,14 +173,27 @@ object AdminMonitor {
                     put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
                     if (pendingVisitorId.isNotBlank()) put("linkedVisitorId", pendingVisitorId)
                 }
-                val (code, _) = httpRequest(
+                val (code, respBody) = httpRequest(
                     urlStr = "${backendBaseUrl()}/telemetry/user",
                     method = "POST",
                     bodyJson = payload.toString(),
                     bearerToken = null,
                 )
-                if (code in 200..299 && pendingVisitorId.isNotBlank()) {
-                    prefs.edit { remove("anon_app_visitor_id") }
+                if (code in 200..299) {
+                    if (pendingVisitorId.isNotBlank()) {
+                        prefs.edit { remove("anon_app_visitor_id") }
+                    }
+                    runCatching {
+                        val obj = JSONObject(respBody)
+                        if (obj.has("hasPhone") || obj.has("hasCity")) {
+                            val hasPhone = obj.optBoolean("hasPhone", false)
+                            val hasCity = obj.optBoolean("hasCity", false)
+                            if (!hasPhone || !hasCity) {
+                                prefs.edit { putBoolean(KEY_CONTACT_REQUIRED_V2_DONE, false) }
+                                _contactGateRequired.value = true
+                            }
+                        }
+                    }
                 }
             }.onFailure { Log.w(TAG, "Heartbeat skipped: ${it.message}") }
         }
@@ -233,6 +253,7 @@ object AdminMonitor {
                 putString(KEY_CITY_SAVED, cleanCity)
                 putBoolean(KEY_CONTACT_REQUIRED_V2_DONE, true)
             }
+        _contactGateRequired.value = false
         reportActivity(
             context = context,
             email = email,
@@ -257,6 +278,7 @@ object AdminMonitor {
         force: Boolean = false,
     ) {
         val cleanEmail = email.trim().lowercase()
+        if (isAdminEmail(cleanEmail)) return
         val hasEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@")
         val appCtx = context.applicationContext ?: context
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
