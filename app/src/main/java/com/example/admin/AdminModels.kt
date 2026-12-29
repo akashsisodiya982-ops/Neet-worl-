@@ -87,10 +87,49 @@ data class AiRouterConfig(
     val openRouterEnabled: Boolean = true,
     val openRouterTextModel: String = "openrouter/free",
     val openRouterVisionModel: String = "nvidia/nemotron-3.5-super-vl:free",
+    val disabledModels: List<String> = emptyList(),
     val cacheEnabled: Boolean = true,
     val crossCheckEnabled: Boolean = false,
     val dailyUserLimit: Int = 40,
     val monthlyUserLimit: Int = 800,
+    val monthlyBudgetLimitInr: Int = 0,
+    val budgetAlertPercent: Int = 80,
+)
+
+data class AiModelQuotaStatus(
+    val key: String,
+    val provider: String,
+    val model: String,
+    val displayName: String,
+    val capability: String,
+    val configured: Boolean,
+    val enabled: Boolean,
+    val isActivePrimary: Boolean,
+    val usedToday: Int,
+    val dailyFreeLimit: Int,
+    val remainingToday: Int,
+    val usedMonth: Int,
+    val percentUsed: Int,
+    val rpmLimit: Int,
+    val tpmLimit: Int,
+    val resetHint: String,
+    val whenPaidStarts: String,
+    val inCooldown: Boolean,
+    val levelStatus: String, // OK, NEAR_LIMIT, EXHAUSTED, PAUSED, NEEDS_KEY
+    val lastError: String = "",
+)
+
+data class FreeServiceMeter(
+    val id: String,
+    val name: String,
+    val category: String,
+    val freeLimit: String,
+    val whenPaidStarts: String,
+    val url: String,
+    val usedToday: Int = 0,
+    val dailyLimit: Int = 0,
+    val percentUsed: Int = 0,
+    val status: String = "FREE_ACTIVE",
 )
 
 data class AiRouterStats(
@@ -106,17 +145,23 @@ data class PaidUpgradeItem(
     val id: String,
     val name: String,
     val category: String,
+    val freePlan: String = "",
     val estimatedCost: String,
     val monthlyBudgetHint: String,
+    val apiKeyName: String = "",
     val whyNeeded: String,
     val url: String,
 )
 
 data class AiManagementSnapshot(
     val freeOnlyLock: Boolean = true,
+    val monthlyBudgetLimitInr: Int = 0,
+    val budgetAlertPercent: Int = 80,
     val stats: AiRouterStats = AiRouterStats(),
     val config: AiRouterConfig = AiRouterConfig(),
     val providers: List<AiProviderStatus> = emptyList(),
+    val modelQuotas: List<AiModelQuotaStatus> = emptyList(),
+    val serviceMeters: List<FreeServiceMeter> = emptyList(),
     val groqModels: List<String> = emptyList(),
     val openRouterModels: List<String> = emptyList(),
     val paidUpgradeCatalog: List<PaidUpgradeItem> = emptyList(),

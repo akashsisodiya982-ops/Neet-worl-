@@ -471,3 +471,63 @@ test("AI router blocks paid OpenRouter models, caches responses, falls back on 4
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Multi-AI Router skips individually paused model and records per-model daily usage", async () => {
+  const env = makeEnv({ GROQ_API_KEY: "gsk_test_123", OPENROUTER_API_KEY: "sk-or-test-123" });
+  const originalFetch = globalThis.fetch;
+  try {
+    // Pause Groq reasoning model individually while keeping Groq fast/general active
+    await env.SUBSCRIPTIONS.put(
+      "ai:config",
+      JSON.stringify({
+        freeOnlyLock: true,
+        groqEnabled: true,
+        groqFastModel: "openai/gpt-oss-20b",
+        groqReasoningModel: "openai/gpt-oss-120b",
+        groqGeneralModel: "qwen/qwen3-32b",
+        openRouterEnabled: true,
+        openRouterTextModel: "openrouter/free",
+        disabledModels: ["groq:openai/gpt-oss-120b"],
+        cacheEnabled: true,
+        crossCheckEnabled: false,
+        dailyUserLimit: 40,
+        monthlyUserLimit: 800,
+        monthlyBudgetLimitInr: 0,
+        budgetAlertPercent: 80,
+      })
+    );
+
+    const calledModels = [];
+    globalThis.fetch = async (url, opts) => {
+      const parsed = JSON.parse(opts.body);
+      calledModels.push(parsed.model);
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "Solved cleanly!" } }] }),
+        { status: 200 }
+      );
+    };
+
+    const res = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "PHYSICS_NUMERICAL",
+          prompt: "Calculate kinetic energy of 2 kg mass moving at 3 m/s",
+          language: "ENGLISH",
+          userEmail: "modelcheck@example.com",
+        }),
+      }),
+      env
+    );
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(calledModels.includes("openai/gpt-oss-120b"), false);
+    assert.equal(data.model, "qwen/qwen3-32b");
+
+    const stats = await env.SUBSCRIPTIONS.get("ai:stats", "json");
+    assert.equal(stats.models["groq:qwen/qwen3-32b"].dayCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

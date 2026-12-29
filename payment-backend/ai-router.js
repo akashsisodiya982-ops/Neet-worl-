@@ -54,33 +54,170 @@ export const OPENROUTER_FREE_MODELS = [
   "nvidia/nemotron-3.5-lightning:free",
 ];
 
-export const PAID_UPGRADE_CATALOG = [
-  {
-    id: "groq_dev",
-    name: "Groq Developer Tier",
-    category: "Fast LLM & Reasoning",
-    estimatedCost: "Pay-as-you-go (~₹4–₹50 / 1M tokens)",
-    monthlyBudgetHint: "₹500 – ₹3,000 / mo at 1K–5K students",
-    whyNeeded: "Removes free-tier 100 RPD / 10 RPM caps for ultra-fast Physics & MCQ explanations.",
-    url: "https://console.groq.com/settings/billing",
-    autoEnabled: false,
+export const MODEL_QUOTA_SPECS = {
+  "groq:openai/gpt-oss-120b": {
+    provider: "groq",
+    model: "openai/gpt-oss-120b",
+    displayName: "Groq GPT-OSS 120B (Reasoning)",
+    capability: "Hard Physics & Multi-step",
+    dailyFreeLimit: 100,
+    rpmLimit: 10,
+    tpmLimit: 8000,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 100 req/day or 10 req/min (upgrade to Groq Dev Tier)",
   },
+  "groq:openai/gpt-oss-20b": {
+    provider: "groq",
+    model: "openai/gpt-oss-20b",
+    displayName: "Groq GPT-OSS 20B (Fast)",
+    capability: "Quick Doubts & Summaries",
+    dailyFreeLimit: 100,
+    rpmLimit: 10,
+    tpmLimit: 8000,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 100 req/day or 10 req/min (upgrade to Groq Dev Tier)",
+  },
+  "groq:qwen/qwen3-32b": {
+    provider: "groq",
+    model: "qwen/qwen3-32b",
+    displayName: "Groq Qwen3 32B (NCERT/Chem)",
+    capability: "Chemistry & Biology NCERT",
+    dailyFreeLimit: 100,
+    rpmLimit: 10,
+    tpmLimit: 8000,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 100 req/day or 10 req/min (upgrade to Groq Dev Tier)",
+  },
+  "openrouter:openrouter/free": {
+    provider: "openrouter",
+    model: "openrouter/free",
+    displayName: "OpenRouter Auto Free Router",
+    capability: "Auto-selects live :free model",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 one-time credit unlocks 1,000 RPD)",
+  },
+  "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free": {
+    provider: "openrouter",
+    model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+    displayName: "Nemotron 3 Ultra 550B (:free)",
+    capability: "Deep NCERT & Reasoning",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit unlocks 1,000 RPD)",
+  },
+  "openrouter:nvidia/nemotron-3.5-super-vl:free": {
+    provider: "openrouter",
+    model: "nvidia/nemotron-3.5-super-vl:free",
+    displayName: "Nemotron 3.5 Super VL (:free)",
+    capability: "Photo / Vision Doubts",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit unlocks 1,000 RPD)",
+  },
+  "openrouter:nvidia/nemotron-3.5-lightning:free": {
+    provider: "openrouter",
+    model: "nvidia/nemotron-3.5-lightning:free",
+    displayName: "Nemotron 3.5 Lightning (:free)",
+    capability: "Ultra-fast Text Backup",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit unlocks 1,000 RPD)",
+  },
+};
+
+export const FREE_SERVICE_METERS = [
+  {
+    id: "firebase_ai_spark",
+    name: "Firebase AI Logic (Gemini Client)",
+    category: "Primary AI & Vision",
+    freeLimit: "Spark free tier quotas (client App Check protected)",
+    whenPaidStarts: "When upgrading Firebase to Blaze pay-as-you-go",
+    url: "https://console.firebase.google.com/project/gen-lang-client-0843910767/usage/details",
+  },
+  {
+    id: "firebase_auth",
+    name: "Firebase Auth (Google Sign-In)",
+    category: "Authentication",
+    freeLimit: "50,000 MAU free",
+    whenPaidStarts: "Beyond 50K monthly active users (Blaze plan)",
+    url: "https://console.firebase.google.com/project/gen-lang-client-0843910767/authentication/users",
+  },
+  {
+    id: "cf_workers_free",
+    name: "Cloudflare Workers (Payment & AI API)",
+    category: "Backend & Edge",
+    freeLimit: "100,000 requests / day free",
+    whenPaidStarts: "Above 100K req/day ($5/mo Workers Paid = 10M req/mo)",
+    url: "https://dash.cloudflare.com/?to=/:account/workers/plans",
+  },
+  {
+    id: "cf_kv_free",
+    name: "Cloudflare KV Storage",
+    category: "Database / Cache",
+    freeLimit: "100K reads/day • 1K writes/day • 1 GB free",
+    whenPaidStarts: "Above free write/read caps ($5/mo Workers Paid)",
+    url: "https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces",
+  },
+  {
+    id: "github_pages_actions",
+    name: "GitHub Pages + Actions APK Builds",
+    category: "Hosting & CI/CD",
+    freeLimit: "Public repo unlimited static pages + 2,000 CI min/mo",
+    whenPaidStarts: "Private repo heavy CI builds ($4+/mo)",
+    url: "https://github.com/akashsisodiya982-ops/Neet-worl-/actions",
+  },
+  {
+    id: "android_tts_mlkit",
+    name: "Android TTS + ML Kit OCR",
+    category: "Voice & PDF Scanning",
+    freeLimit: "Unlimited (100% on-device ₹0)",
+    whenPaidStarts: "Never — optional cloud TTS (ElevenLabs/Sarvam) only if enabled",
+    url: "https://developers.google.com/ml-kit",
+  },
+];
+
+export const PAID_UPGRADE_CATALOG = [
   {
     id: "openrouter_credits",
     name: "OpenRouter $10 Credit Unlock",
     category: "Multi-Model Backup",
+    freePlan: "50 RPD free (:free models)",
     estimatedCost: "$10 one-time (~₹850)",
-    monthlyBudgetHint: "Unlocks 1,000 free RPD permanently (vs 50 RPD)",
+    monthlyBudgetHint: "Unlocks 1,000 free RPD permanently (20× upgrade)",
+    apiKeyName: "OPENROUTER_API_KEY",
     whyNeeded: "Best first upgrade — gives 20× more daily free requests across rotating :free models.",
     url: "https://openrouter.ai/credits",
+    autoEnabled: false,
+  },
+  {
+    id: "groq_dev",
+    name: "Groq Developer Tier",
+    category: "Fast LLM & Reasoning",
+    freePlan: "~100 RPD/model • ~10 RPM • ~8K TPM",
+    estimatedCost: "Pay-as-you-go (~₹4–₹50 / 1M tokens)",
+    monthlyBudgetHint: "₹500 – ₹3,000 / mo at 1K–5K students",
+    apiKeyName: "GROQ_API_KEY",
+    whyNeeded: "Removes free-tier 100 RPD / 10 RPM caps for ultra-fast Physics & MCQ explanations.",
+    url: "https://console.groq.com/settings/billing",
     autoEnabled: false,
   },
   {
     id: "gemini_blaze",
     name: "Firebase Blaze (Gemini Paid)",
     category: "Primary Multimodal AI",
+    freePlan: "Spark free tier limits",
     estimatedCost: "Free quota first, then pay-per-token",
     monthlyBudgetHint: "₹800 – ₹5,000 / mo at scale",
+    apiKeyName: "Firebase Project Billing",
     whyNeeded: "Higher RPM/RPD for Gemini Vision doubt photos, PDF reader & structured MCQs.",
     url: "https://console.firebase.google.com/project/gen-lang-client-0843910767/usage/details",
     autoEnabled: false,
@@ -89,8 +226,10 @@ export const PAID_UPGRADE_CATALOG = [
     id: "openai_api",
     name: "OpenAI API (GPT-4o / o3-mini)",
     category: "Top Reasoning & Vision",
+    freePlan: "No permanent free API tier",
     estimatedCost: "Min $5 prepaid (~₹425)",
     monthlyBudgetHint: "₹2,000 – ₹15,000 / mo (heavy use)",
+    apiKeyName: "OPENAI_API_KEY",
     whyNeeded: "Optional premium tier for ultra-hard Physics/Organic Chemistry cross-verification.",
     url: "https://platform.openai.com/settings/organization/billing/overview",
     autoEnabled: false,
@@ -99,18 +238,34 @@ export const PAID_UPGRADE_CATALOG = [
     id: "anthropic_claude",
     name: "Anthropic Claude API",
     category: "Deep Tutoring & Explanations",
+    freePlan: "No permanent free API tier",
     estimatedCost: "Min $5 prepaid (~₹425)",
     monthlyBudgetHint: "₹2,000 – ₹15,000 / mo (heavy use)",
+    apiKeyName: "ANTHROPIC_API_KEY",
     whyNeeded: "Top-tier long-form step-by-step tutoring & nuanced Hindi/English explanations.",
     url: "https://console.anthropic.com/settings/billing",
+    autoEnabled: false,
+  },
+  {
+    id: "mistral_api",
+    name: "Mistral AI API",
+    category: "Multilingual & Fast Fallback",
+    freePlan: "Experiment free rate limit",
+    estimatedCost: "Pay-as-you-go (~₹20–₹180 / 1M tokens)",
+    monthlyBudgetHint: "₹300 – ₹2,000 / mo",
+    apiKeyName: "MISTRAL_API_KEY",
+    whyNeeded: "Extra independent reasoning/verification provider for cross-checking answers.",
+    url: "https://console.mistral.ai/billing",
     autoEnabled: false,
   },
   {
     id: "cloudflare_paid",
     name: "Cloudflare Workers Paid + R2",
     category: "Backend, Caching & NCERT Storage",
+    freePlan: "100K req/day • 1K KV writes/day",
     estimatedCost: "$5 / month (~₹425/mo)",
     monthlyBudgetHint: "₹425 / mo fixed (10M req/mo + KV scale)",
+    apiKeyName: "Cloudflare Dashboard Plan",
     whyNeeded: "Needed when students exceed 100K daily Worker requests or large RAG vector/JSON storage.",
     url: "https://dash.cloudflare.com/?to=/:account/workers/plans",
     autoEnabled: false,
@@ -119,8 +274,10 @@ export const PAID_UPGRADE_CATALOG = [
     id: "pinecone_qdrant",
     name: "Vector DB (Qdrant / Pinecone)",
     category: "Full NCERT Semantic RAG",
+    freePlan: "Free starter cluster",
     estimatedCost: "Free starter → $25/mo (~₹2,100/mo)",
     monthlyBudgetHint: "₹0 initially → ₹2,100/mo at scale",
+    apiKeyName: "QDRANT_API_KEY",
     whyNeeded: "Stores embeddings for complete NCERT books, PYQs & notes for ultra-accurate retrieval.",
     url: "https://cloud.qdrant.io/",
     autoEnabled: false,
@@ -129,18 +286,46 @@ export const PAID_UPGRADE_CATALOG = [
     id: "elevenlabs_tts",
     name: "ElevenLabs / Sarvam Hindi Voice",
     category: "Human-Like Audio Professor",
+    freePlan: "Small monthly character quota",
     estimatedCost: "$5–$22 / mo (~₹425–₹1,900/mo)",
     monthlyBudgetHint: "₹425 – ₹2,500 / mo",
+    apiKeyName: "ELEVENLABS_API_KEY",
     whyNeeded: "Upgrades Android TTS to studio-quality natural Hindi/Hinglish professor voice.",
     url: "https://elevenlabs.io/pricing",
+    autoEnabled: false,
+  },
+  {
+    id: "stt_whisper",
+    name: "Cloud Speech-to-Text (Whisper)",
+    category: "Voice Doubt Transcription",
+    freePlan: "On-device Android STT free",
+    estimatedCost: "~$0.006/min (~₹0.50/min)",
+    monthlyBudgetHint: "₹0 on-device → ₹500+/mo cloud",
+    apiKeyName: "GROQ_API_KEY / OPENAI_API_KEY",
+    whyNeeded: "High-accuracy Hinglish/Hindi voice transcription when device STT struggles.",
+    url: "https://console.groq.com/docs/speech-text",
+    autoEnabled: false,
+  },
+  {
+    id: "resend_email_sms",
+    name: "Email & SMS Alerts (Resend / MSG91)",
+    category: "OTP, Receipts & Admin Alerts",
+    freePlan: "Resend 3,000 emails/mo free",
+    estimatedCost: "Free → ₹500–₹2,000 / mo",
+    monthlyBudgetHint: "₹0 initially → ₹1,200/mo at scale",
+    apiKeyName: "RESEND_API_KEY / MSG91_KEY",
+    whyNeeded: "Sends automated subscription receipts, streak reminders & critical outage SMS.",
+    url: "https://resend.com/pricing",
     autoEnabled: false,
   },
   {
     id: "sentry_monitoring",
     name: "Sentry Error Monitoring",
     category: "Real-Time Crash Alerts",
+    freePlan: "Free (5K events/mo)",
     estimatedCost: "Free (5K events) → $26/mo (~₹2,200/mo)",
     monthlyBudgetHint: "₹0 initially → ₹2,200/mo",
+    apiKeyName: "SENTRY_DSN",
     whyNeeded: "Full stack traces, ANR tracking & release health alerts across thousands of phones.",
     url: "https://sentry.io/pricing/",
     autoEnabled: false,
@@ -149,8 +334,10 @@ export const PAID_UPGRADE_CATALOG = [
     id: "google_play_console",
     name: "Google Play Developer Account",
     category: "Official Store Distribution",
+    freePlan: "Direct APK on GitHub free",
     estimatedCost: "$25 one-time (~₹2,100)",
     monthlyBudgetHint: "One-time fee + Play Integrity trust",
+    apiKeyName: "Play Console Account",
     whyNeeded: "Removes 'Unknown App' install warning & unlocks Play Store auto-updates & discovery.",
     url: "https://play.google.com/console/signup",
     autoEnabled: false,
@@ -170,10 +357,13 @@ function defaultConfig() {
     openRouterEnabled: true,
     openRouterTextModel: "openrouter/free",
     openRouterVisionModel: "nvidia/nemotron-3.5-super-vl:free",
+    disabledModels: [], // Individual model IDs paused by Admin (e.g. "groq:openai/gpt-oss-120b")
     cacheEnabled: true,
     crossCheckEnabled: false, // saves free quota; toggleable from Admin
     dailyUserLimit: DEFAULT_USER_DAILY_LIMIT,
     monthlyUserLimit: DEFAULT_USER_MONTHLY_LIMIT,
+    monthlyBudgetLimitInr: 0, // Strict ₹0 until Admin intentionally raises budget
+    budgetAlertPercent: 80, // Alert when any model/service hits 80% of free limit
     updatedAtMs: 0,
   };
 }
@@ -193,6 +383,7 @@ function defaultStats() {
       openrouter: { requests: 0, success: 0, failed: 0, totalLatencyMs: 0, lastError: "", lastModel: "" },
       workers_ai: { requests: 0, success: 0, failed: 0, totalLatencyMs: 0, lastError: "", lastModel: "" },
     },
+    models: {}, // key: "provider:model" -> { day, dayCount, month, monthCount, totalRequests, success, failed, lastError }
     updatedAtMs: 0,
   };
 }
@@ -280,11 +471,12 @@ function selectModelChain(taskType, config, hasImage) {
     }
   }
 
-  // Deduplicate exact provider+model pairs to prevent redundant retries
+  // Deduplicate exact provider+model pairs and skip any model individually paused by Admin
+  const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
   const seen = new Set();
   return chain.filter((item) => {
     const key = `${item.provider}:${item.model}`;
-    if (seen.has(key)) return false;
+    if (disabledSet.has(key) || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
@@ -423,17 +615,67 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
     pStat.lastModel = candidate.model;
     pStat.totalLatencyMs += result.latencyMs;
 
+    const today = dayKeyNow();
+    const month = today.slice(0, 7);
+    if (!stats.models || typeof stats.models !== "object") stats.models = {};
+    const mStat = stats.models[cdKey] || {
+      day: today,
+      dayCount: 0,
+      month,
+      monthCount: 0,
+      totalRequests: 0,
+      success: 0,
+      failed: 0,
+      lastError: "",
+    };
+    if (mStat.day !== today) {
+      mStat.day = today;
+      mStat.dayCount = 0;
+    }
+    if (mStat.month !== month) {
+      mStat.month = month;
+      mStat.monthCount = 0;
+    }
+    mStat.dayCount += 1;
+    mStat.monthCount += 1;
+    mStat.totalRequests += 1;
+
     if (result.ok) {
       pStat.success += 1;
       pStat.lastError = "";
+      mStat.success += 1;
+      mStat.lastError = "";
       stats.providers[candidate.provider] = pStat;
+      stats.models[cdKey] = mStat;
+
+      const spec = MODEL_QUOTA_SPECS[cdKey];
+      if (spec && spec.dailyFreeLimit > 0 && typeof recordAdminAlert === "function") {
+        const pct = Math.round((mStat.dayCount * 100) / spec.dailyFreeLimit);
+        const alertThreshold = Number(config.budgetAlertPercent || 80);
+        if (mStat.dayCount === spec.dailyFreeLimit || pct === alertThreshold) {
+          scheduleSave(
+            ctx,
+            recordAdminAlert(env, ctx, {
+              feature: "Model Free Limit",
+              severity: pct >= 100 ? "CRITICAL" : "WARNING",
+              message: `${spec.displayName} reached ${pct}% (${mStat.dayCount}/${spec.dailyFreeLimit} RPD). Switch model or review in Admin AI Center.`,
+              appVersion: String(body?.appVersion || ""),
+              userEmail,
+            })
+          );
+        }
+      }
+
       winner = { ...candidate, text: result.text, latencyMs: result.latencyMs };
       break;
     }
 
     pStat.failed += 1;
     pStat.lastError = result.error.slice(0, 180);
+    mStat.failed += 1;
+    mStat.lastError = result.error.slice(0, 140);
     stats.providers[candidate.provider] = pStat;
+    stats.models[cdKey] = mStat;
     attempts.push({ ...candidate, status: result.status, error: result.error });
 
     // Cooldown exhausted / rate-limited / invalid-key models so we never hammer them repeatedly
@@ -692,11 +934,91 @@ async function handleAdminAiStatus(env, jsonResponse) {
       stats.providers.workers_ai, activeCooldowns),
   ];
 
+  const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
+  const today = dayKeyNow();
+  const alertThreshold = Number(config.budgetAlertPercent || 80);
+
+  const modelQuotas = Object.entries(MODEL_QUOTA_SPECS).map(([key, spec]) => {
+    const rawStat = (stats.models && stats.models[key]) || {};
+    const usedToday = rawStat.day === today ? Number(rawStat.dayCount || 0) : 0;
+    const usedMonth = rawStat.month === today.slice(0, 7) ? Number(rawStat.monthCount || 0) : 0;
+    const limit = spec.dailyFreeLimit;
+    const remainingToday = Math.max(0, limit - usedToday);
+    const percentUsed = limit > 0 ? Math.min(100, Math.round((usedToday * 100) / limit)) : 0;
+    const providerConfigured = spec.provider === "groq" ? groqHasKey : openRouterHasKey;
+    const providerEnabled = spec.provider === "groq" ? config.groqEnabled : config.openRouterEnabled;
+    const modelEnabled = !disabledSet.has(key);
+    const inCooldown = Boolean(activeCooldowns[key]);
+    const isActivePrimary =
+      config.groqFastModel === spec.model ||
+      config.groqReasoningModel === spec.model ||
+      config.groqGeneralModel === spec.model ||
+      config.openRouterTextModel === spec.model ||
+      config.openRouterVisionModel === spec.model;
+
+    let levelStatus = "OK";
+    if (!providerConfigured) levelStatus = "NEEDS_KEY";
+    else if (!providerEnabled || !modelEnabled) levelStatus = "PAUSED";
+    else if (inCooldown || percentUsed >= 100) levelStatus = "EXHAUSTED";
+    else if (percentUsed >= alertThreshold) levelStatus = "NEAR_LIMIT";
+
+    return {
+      key,
+      provider: spec.provider,
+      model: spec.model,
+      displayName: spec.displayName,
+      capability: spec.capability,
+      configured: providerConfigured,
+      enabled: modelEnabled && providerEnabled,
+      isActivePrimary,
+      usedToday,
+      dailyFreeLimit: limit,
+      remainingToday,
+      usedMonth,
+      percentUsed,
+      rpmLimit: spec.rpmLimit,
+      tpmLimit: spec.tpmLimit,
+      resetHint: spec.resetHint,
+      whenPaidStarts: spec.whenPaidStarts,
+      inCooldown,
+      cooldownUntilMs: Number(activeCooldowns[key] || 0),
+      levelStatus,
+      lastError: String(rawStat.lastError || ""),
+    };
+  });
+
+  const serviceMeters = FREE_SERVICE_METERS.map((svc) => {
+    let usedToday = 0;
+    let dailyLimit = 0;
+    let percentUsed = 0;
+    let status = "FREE_ACTIVE";
+    if (svc.id === "cf_workers_free") {
+      usedToday = stats.todayRequests || 0;
+      dailyLimit = 100000;
+      percentUsed = Math.min(100, Math.round((usedToday * 100) / dailyLimit));
+      if (percentUsed >= alertThreshold) status = "NEAR_LIMIT";
+    } else if (svc.id === "cf_kv_free") {
+      usedToday = (stats.todayRequests || 0) * 2;
+      dailyLimit = 1000;
+      percentUsed = Math.min(100, Math.round((usedToday * 100) / dailyLimit));
+      if (percentUsed >= alertThreshold) status = "NEAR_LIMIT";
+    }
+    return {
+      ...svc,
+      usedToday,
+      dailyLimit,
+      percentUsed,
+      status,
+    };
+  });
+
   return jsonResponse(
     {
       ok: true,
       freeOnlyLock: true,
       estimatedCostInr: 0,
+      monthlyBudgetLimitInr: Number(config.monthlyBudgetLimitInr || 0),
+      budgetAlertPercent: alertThreshold,
       config,
       stats: {
         totalRequests: stats.totalRequests,
@@ -707,6 +1029,8 @@ async function handleAdminAiStatus(env, jsonResponse) {
         updatedAtMs: stats.updatedAtMs,
       },
       providers,
+      modelQuotas,
+      serviceMeters,
       availableModels: {
         groq: GROQ_FREE_MODELS,
         openrouter: OPENROUTER_FREE_MODELS,
@@ -798,6 +1122,28 @@ async function handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLim
   if (Number.isFinite(body.monthlyUserLimit)) {
     next.monthlyUserLimit = Math.max(50, Math.min(10_000, Math.round(body.monthlyUserLimit)));
   }
+  if (Number.isFinite(body.monthlyBudgetLimitInr)) {
+    next.monthlyBudgetLimitInr = Math.max(0, Math.min(100_000, Math.round(body.monthlyBudgetLimitInr)));
+  }
+  if (Number.isFinite(body.budgetAlertPercent)) {
+    next.budgetAlertPercent = Math.max(50, Math.min(95, Math.round(body.budgetAlertPercent)));
+  }
+  if (typeof body.toggleModelKey === "string" && typeof body.toggleModelEnabled === "boolean") {
+    const key = body.toggleModelKey.trim();
+    const set = new Set(Array.isArray(current.disabledModels) ? current.disabledModels : []);
+    if (body.toggleModelEnabled) {
+      set.delete(key);
+    } else {
+      set.add(key);
+    }
+    next.disabledModels = Array.from(set).slice(0, 40);
+  }
+  if (Array.isArray(body.disabledModels)) {
+    next.disabledModels = body.disabledModels
+      .filter((x) => typeof x === "string" && x.trim().length > 0)
+      .map((x) => x.trim().slice(0, 100))
+      .slice(0, 40);
+  }
 
   await env.SUBSCRIPTIONS.put(AI_CONFIG_KEY, JSON.stringify(next), { expirationTtl: QUOTA_TTL_SECONDS });
   return jsonResponse({ ok: true, config: next }, 200);
@@ -886,7 +1232,12 @@ async function loadConfig(kv) {
 async function loadStats(kv) {
   const stored = await kv.get(AI_STATS_KEY, "json");
   const base = defaultStats();
-  const merged = { ...base, ...(stored || {}), providers: { ...base.providers, ...(stored?.providers || {}) } };
+  const merged = {
+    ...base,
+    ...(stored || {}),
+    providers: { ...base.providers, ...(stored?.providers || {}) },
+    models: stored?.models && typeof stored.models === "object" ? { ...stored.models } : {},
+  };
   const today = dayKeyNow();
   if (merged.lastDayKey !== today) {
     merged.lastDayKey = today;

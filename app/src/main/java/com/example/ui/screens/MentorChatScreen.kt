@@ -27,6 +27,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddComment
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +76,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookmarkKind
+import com.example.data.MentorNcertContext
+import com.example.data.MentorNcertPrompts
+import com.example.data.NcertChapterItem
 import com.example.data.NeetSubject
 import com.example.data.NeetSyllabus
 import com.example.data.SessionMessage
@@ -79,6 +86,7 @@ import com.example.data.StudySession
 import com.example.data.TeachingLanguage
 import com.example.ui.components.AiErrorBanner
 import com.example.ui.components.FormattedProfessorText
+import com.example.ui.components.MentorNcertConnectSheet
 import com.example.util.loadScaledBitmap
 import com.example.viewmodel.ChatSendState
 import kotlinx.coroutines.launch
@@ -93,6 +101,13 @@ fun MentorChatScreen(
     activeLanguage: TeachingLanguage,
     activeChapter: String,
     activeSubject: NeetSubject,
+    mentorNcertContext: MentorNcertContext = MentorNcertContext(),
+    onConnectNcertChapter: (NcertChapterItem?, String) -> Unit = { _, _ -> },
+    onPickNcertPdf: (Uri, Int, Int) -> Unit = { _, _, _ -> },
+    onScanNcertPageRange: (Int, Int) -> Unit = { _, _ -> },
+    onUpdateNcertTopic: (String) -> Unit = {},
+    onClearNcertContext: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     onToggleLanguage: () -> Unit,
     onSendMessage: (String, Bitmap?) -> Unit,
     onNewSession: () -> Unit,
@@ -106,6 +121,7 @@ fun MentorChatScreen(
     var inputText by remember { mutableStateOf("") }
     var attachedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showSessionsSheet by remember { mutableStateOf(false) }
+    var showNcertSheet by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -308,6 +324,117 @@ fun MentorChatScreen(
                     .widthIn(max = 760.dp)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
+                // Connect NCERT Chapter / PDF Page / Topic bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        onClick = { showNcertSheet = true },
+                        shape = RoundedCornerShape(50),
+                        color = if (mentorNcertContext.isActive) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (mentorNcertContext.isActive) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .weight(1f, fill = false)
+                            .testTag("connect_ncert_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MenuBook,
+                                contentDescription = stringResource(R.string.cd_connect_ncert),
+                                tint = if (mentorNcertContext.isActive) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    mentorNcertContext.isExtracting -> "Scanning NCERT page..."
+                                    mentorNcertContext.isActive -> mentorNcertContext.shortBadgeLabel
+                                    else -> "Connect NCERT (Chapter / PDF Page)"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (mentorNcertContext.isActive) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                fontWeight = if (mentorNcertContext.isActive) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (mentorNcertContext.isActive) {
+                        IconButton(
+                            onClick = onClearNcertContext,
+                            modifier = Modifier.testTag("clear_ncert_chip_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear_ncert_context),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (mentorNcertContext.isActive && !isBusy) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MentorNcertPrompts.chips.forEach { chip ->
+                            Surface(
+                                onClick = { onSendMessage(chip.prompt, null) },
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = chip.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (attachedBitmap != null) {
                     Box(
                         modifier = Modifier
@@ -493,6 +620,19 @@ fun MentorChatScreen(
                 }
             }
         }
+    }
+
+    if (showNcertSheet) {
+        MentorNcertConnectSheet(
+            currentContext = mentorNcertContext,
+            onDismiss = { showNcertSheet = false },
+            onConnectChapter = onConnectNcertChapter,
+            onPickPdf = onPickNcertPdf,
+            onScanPageRange = onScanNcertPageRange,
+            onUpdateTopic = onUpdateNcertTopic,
+            onClearContext = onClearNcertContext,
+            onShowMessage = onShowMessage,
+        )
     }
 }
 

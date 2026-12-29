@@ -593,6 +593,70 @@ object AdminMonitor {
             val arr = modelsObj.optJSONArray("openrouter")
             if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i))
         }
+        val modelQuotasArr = json.optJSONArray("modelQuotas")
+        val serviceMetersArr = json.optJSONArray("serviceMeters")
+        val disabledModelsArr = cfgObj.optJSONArray("disabledModels")
+
+        val modelQuotas = buildList {
+            if (modelQuotasArr != null) {
+                for (i in 0 until modelQuotasArr.length()) {
+                    val o = modelQuotasArr.optJSONObject(i) ?: continue
+                    add(
+                        AiModelQuotaStatus(
+                            key = o.optString("key"),
+                            provider = o.optString("provider"),
+                            model = o.optString("model"),
+                            displayName = o.optString("displayName"),
+                            capability = o.optString("capability"),
+                            configured = o.optBoolean("configured", false),
+                            enabled = o.optBoolean("enabled", true),
+                            isActivePrimary = o.optBoolean("isActivePrimary", false),
+                            usedToday = o.optInt("usedToday", 0),
+                            dailyFreeLimit = o.optInt("dailyFreeLimit", 0),
+                            remainingToday = o.optInt("remainingToday", 0),
+                            usedMonth = o.optInt("usedMonth", 0),
+                            percentUsed = o.optInt("percentUsed", 0),
+                            rpmLimit = o.optInt("rpmLimit", 0),
+                            tpmLimit = o.optInt("tpmLimit", 0),
+                            resetHint = o.optString("resetHint"),
+                            whenPaidStarts = o.optString("whenPaidStarts"),
+                            inCooldown = o.optBoolean("inCooldown", false),
+                            levelStatus = o.optString("levelStatus", "OK"),
+                            lastError = o.optString("lastError"),
+                        )
+                    )
+                }
+            }
+        }
+
+        val serviceMeters = buildList {
+            if (serviceMetersArr != null) {
+                for (i in 0 until serviceMetersArr.length()) {
+                    val o = serviceMetersArr.optJSONObject(i) ?: continue
+                    add(
+                        FreeServiceMeter(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            category = o.optString("category"),
+                            freeLimit = o.optString("freeLimit"),
+                            whenPaidStarts = o.optString("whenPaidStarts"),
+                            url = o.optString("url"),
+                            usedToday = o.optInt("usedToday", 0),
+                            dailyLimit = o.optInt("dailyLimit", 0),
+                            percentUsed = o.optInt("percentUsed", 0),
+                            status = o.optString("status", "FREE_ACTIVE"),
+                        )
+                    )
+                }
+            }
+        }
+
+        val disabledModels = buildList {
+            if (disabledModelsArr != null) {
+                for (i in 0 until disabledModelsArr.length()) add(disabledModelsArr.optString(i))
+            }
+        }
+
         val catalog = buildList {
             if (catalogArr != null) {
                 for (i in 0 until catalogArr.length()) {
@@ -602,8 +666,10 @@ object AdminMonitor {
                             id = o.optString("id"),
                             name = o.optString("name"),
                             category = o.optString("category"),
+                            freePlan = o.optString("freePlan"),
                             estimatedCost = o.optString("estimatedCost"),
                             monthlyBudgetHint = o.optString("monthlyBudgetHint"),
+                            apiKeyName = o.optString("apiKeyName"),
                             whyNeeded = o.optString("whyNeeded"),
                             url = o.optString("url"),
                         )
@@ -614,6 +680,8 @@ object AdminMonitor {
 
         return AiManagementSnapshot(
             freeOnlyLock = json.optBoolean("freeOnlyLock", true),
+            monthlyBudgetLimitInr = json.optInt("monthlyBudgetLimitInr", cfgObj.optInt("monthlyBudgetLimitInr", 0)),
+            budgetAlertPercent = json.optInt("budgetAlertPercent", cfgObj.optInt("budgetAlertPercent", 80)),
             stats = AiRouterStats(
                 totalRequests = statsObj.optInt("totalRequests", 0),
                 successRequests = statsObj.optInt("successRequests", 0),
@@ -630,12 +698,17 @@ object AdminMonitor {
                 openRouterEnabled = cfgObj.optBoolean("openRouterEnabled", true),
                 openRouterTextModel = cfgObj.optString("openRouterTextModel", "openrouter/free"),
                 openRouterVisionModel = cfgObj.optString("openRouterVisionModel", "nvidia/nemotron-3.5-super-vl:free"),
+                disabledModels = disabledModels,
                 cacheEnabled = cfgObj.optBoolean("cacheEnabled", true),
                 crossCheckEnabled = cfgObj.optBoolean("crossCheckEnabled", false),
                 dailyUserLimit = cfgObj.optInt("dailyUserLimit", 40),
                 monthlyUserLimit = cfgObj.optInt("monthlyUserLimit", 800),
+                monthlyBudgetLimitInr = cfgObj.optInt("monthlyBudgetLimitInr", 0),
+                budgetAlertPercent = cfgObj.optInt("budgetAlertPercent", 80),
             ),
             providers = providers,
+            modelQuotas = modelQuotas,
+            serviceMeters = serviceMeters,
             groqModels = groqModels,
             openRouterModels = openRouterModels,
             paidUpgradeCatalog = catalog,

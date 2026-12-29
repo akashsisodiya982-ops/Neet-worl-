@@ -1,7 +1,12 @@
 package com.example.viewmodel
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BookmarkKind
@@ -11,6 +16,7 @@ import com.example.data.DrillQuestionType
 import com.example.data.GeneratedDrillQuestion
 import com.example.data.LineExplanationResult
 import com.example.data.LocalStudyStore
+import com.example.data.MentorNcertContext
 import com.example.data.NcertChapterItem
 import com.example.data.NeetSubject
 import com.example.data.PdfConceptSegment
@@ -30,6 +36,8 @@ import com.example.data.UserProfile
 import com.example.util.PassageChatMessage
 import com.example.util.PdfLineBox
 import com.example.util.extractPageOcrOnDevice
+import com.example.util.extractTextFromPdfPageRange
+import com.example.util.getPdfPageCount
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.content
@@ -180,6 +188,10 @@ class ProfNeetViewModel(
     private val _messages = MutableStateFlow<List<SessionMessage>>(emptyList())
     val messages: StateFlow<List<SessionMessage>> = _messages.asStateFlow()
 
+    private val _mentorNcertContext = MutableStateFlow(MentorNcertContext())
+    val mentorNcertContext: StateFlow<MentorNcertContext> = _mentorNcertContext.asStateFlow()
+
+    private var mentorPdfJob: Job? = null
     private var messagesJob: Job? = null
 
     // Drill & Doubt states
@@ -456,11 +468,13 @@ class ProfNeetViewModel(
                 )
                 _pendingUserPrompt.value = null
 
+                val ncertContextBlock = _mentorNcertContext.value.promptContextBlock()
                 val reply = aiService.streamMentorReply(
                     history = currentHistory,
                     userPrompt = promptForModel,
                     language = lang,
                     attachedBitmap = attachedBitmap,
+                    ncertContextBlock = ncertContextBlock,
                 ) { partial ->
                     _chatSendState.value = ChatSendState.Streaming(partial)
                 }
@@ -498,6 +512,147 @@ class ProfNeetViewModel(
             startNewSession()
         }
         _snackbarMessage.value = "Session deleted"
+    }
+
+    // --- Mentor Chat: Connect NCERT Chapter / PDF Page / Topic ---
+
+    fun attachMentorNcertChapter(chapter: NcertChapterItem?, topic: String) {
+        val cleanedTopic = topic.trim()
+        if (chapter != null) {
+            _activeSubject.value = chapter.subject
+            _activeChapter.value = "Ch ${chapter.chapterNo}: ${chapter.title}"
+        }
+        _mentorNcertContext.value = _mentorNcertContext.value.copy(
+            chapter = chapter,
+            topic = cleanedTopic,
+            extractionError = null,
+        )
+        val label = chapter?.title ?: cleanedTopic.ifBlank { "NCERT context" }
+        _snackbarMessage.value = "Connected to Mentor: $label"
+    }
+
+    fun updateMentorNcertTopic(topic: String) {
+        _mentorNcertContext.value = _mentorNcertContext.value.copy(
+            topic = topic.trim(),
+        )
+        _snackbarMessage.value = "NCERT focus updated for chat"
+    }
+
+    fun attachMentorNcertPdf(
+        context: Context,
+        uri: Uri,
+        startPage: Int = 1,
+        endPage: Int = startPage,
+    ) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        val appCtx = context.applicationContext ?: context
+        val displayName = resolveDisplayName(appCtx, uri) ?: "NCERT.pdf"
+        _mentorNcertContext.value = _mentorNcertContext.value.copy(
+            pdfUri = uri.toString(),
+            pdfName = displayName,
+            pageNumber = startPage.coerceAtLeast(1),
+            endPageNumber = endPage.coerceAtLeast(startPage.coerceAtLeast(1)),
+            isExtracting = true,
+            extractionError = null,
+        )
+        scanMentorPdfPages(appCtx, uri, startPage, endPage)
+    }
+
+    fun scanMentorNcertPageRange(
+        context: Context,
+        startPage: Int,
+        endPage: Int,
+    ) {
+        val uriStr = _mentorNcertContext.value.pdfUri ?: return
+        val appCtx = context.applicationContext ?: context
+        val uri = uriStr.toUri()
+        scanMentorPdfPages(appCtx, uri, startPage, endPage)
+    }
+
+    private fun scanMentorPdfPages(
+        context: Context,
+        uri: Uri,
+        startPage: Int,
+        endPage: Int,
+    ) {
+        mentorPdfJob?.cancel()
+        val preferHindi = _activeLanguage.value == TeachingLanguage.HINDI
+        mentorPdfJob = viewModelScope.launch {
+            try {
+                val totalPages = getPdfPageCount(context, uri)
+                if (totalPages <= 0) {
+                    _mentorNcertContext.value = _mentorNcertContext.value.copy(
+                        isExtracting = false,
+                        totalPages = 0,
+                        extractionError = "Could not open this PDF. Please try another downloaded NCERT PDF.",
+                    )
+                    return@launch
+                }
+                val safeStart = startPage.coerceIn(1, totalPages)
+                val safeEnd = endPage.coerceIn(safeStart, minOf(totalPages, safeStart + 2))
+                _mentorNcertContext.value = _mentorNcertContext.value.copy(
+                    totalPages = totalPages,
+                    pageNumber = safeStart,
+                    endPageNumber = safeEnd,
+                    isExtracting = true,
+                    extractionError = null,
+                )
+                val result = extractTextFromPdfPageRange(
+                    context = context,
+                    uri = uri,
+                    fromPageIndex = safeStart - 1,
+                    toPageIndex = safeEnd - 1,
+                    preferHindi = preferHindi,
+                )
+                if (result.text.isBlank()) {
+                    _mentorNcertContext.value = _mentorNcertContext.value.copy(
+                        isExtracting = false,
+                        extractedText = "",
+                        lineCount = 0,
+                        extractionError = "No readable text found on ${result.scopeLabel}. Try another page with printed text.",
+                    )
+                } else {
+                    _mentorNcertContext.value = _mentorNcertContext.value.copy(
+                        isExtracting = false,
+                        extractedText = result.text,
+                        lineCount = result.lineCount,
+                        detectedHindi = result.detectedHindi,
+                        extractionError = null,
+                    )
+                    _snackbarMessage.value = "NCERT ${result.scopeLabel} connected (${result.lineCount} lines)"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Mentor NCERT PDF scan failed", e)
+                _mentorNcertContext.value = _mentorNcertContext.value.copy(
+                    isExtracting = false,
+                    extractionError = "Could not scan PDF page right now. Please retry.",
+                )
+            }
+        }
+    }
+
+    fun clearMentorNcertContext() {
+        mentorPdfJob?.cancel()
+        _mentorNcertContext.value = MentorNcertContext()
+        _snackbarMessage.value = "Disconnected NCERT from chat"
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     // --- Drill Lab (continuous same-topic varied NEET MCQ session) ---

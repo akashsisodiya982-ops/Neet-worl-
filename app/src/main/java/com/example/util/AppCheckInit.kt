@@ -254,6 +254,38 @@ fun isAppCheckErrorText(message: String): Boolean {
         message.contains("attestation", ignoreCase = true)
 }
 
+fun isStreamOrSerializationError(e: Throwable): Boolean {
+    var current: Throwable? = e
+    var depth = 0
+    while (current != null && depth < 6) {
+        val name = current.javaClass.simpleName.lowercase()
+        val msg = current.message.orEmpty().lowercase()
+        if (name.contains("serialization") ||
+            name.contains("eof") ||
+            name.contains("socket") ||
+            msg.contains("expected end of") ||
+            msg.contains("json input") ||
+            msg.contains("unexpected eof") ||
+            msg.contains("had 'eof'") ||
+            msg.contains("end of input") ||
+            msg.contains("unexpected end") ||
+            msg.contains("unexpected token") ||
+            msg.contains("incomplete") ||
+            msg.contains("malformed") ||
+            msg.contains("connection reset") ||
+            msg.contains("broken pipe") ||
+            msg.contains("premature") ||
+            msg.contains("socket closed") ||
+            msg.contains("stream was reset")
+        ) {
+            return true
+        }
+        current = current.cause
+        depth++
+    }
+    return false
+}
+
 fun formatFriendlyAiError(e: Exception, fallback: String): String {
     val msg = "${e.message.orEmpty()} ${e.cause?.message.orEmpty()}"
     return when {
@@ -279,15 +311,26 @@ fun formatFriendlyAiError(e: Exception, fallback: String): String {
             }
         }
 
+        isStreamOrSerializationError(e) -> {
+            if (!BuildConfig.DEBUG) {
+                AdminMonitor.reportIssue("AI Stream / Network", msg.take(240).ifBlank { fallback }, "WARNING")
+            }
+            "Network hiccup while reading AI reply. Please tap Send again."
+        }
+
         msg.contains("Something unexpected", ignoreCase = true) -> {
             AdminMonitor.reportIssue("AI Mentor / MCQ", e.cause?.localizedMessage ?: fallback, "WARNING")
-            e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Connection hiccup while generating response. Please retry."
+            val causeText = e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
+            if (causeText != null && e.cause?.let { isStreamOrSerializationError(it) } == true) {
+                "Network hiccup while reading AI reply. Please tap Send again."
+            } else {
+                causeText ?: "Connection hiccup while generating response. Please retry."
+            }
         }
 
         else -> {
             if (!BuildConfig.DEBUG) {
-                AdminMonitor.reportIssue("AI Feature", msg.ifBlank { fallback }, "ERROR")
+                AdminMonitor.reportIssue("AI Feature", msg.take(240).ifBlank { fallback }, "ERROR")
             }
             e.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
         }

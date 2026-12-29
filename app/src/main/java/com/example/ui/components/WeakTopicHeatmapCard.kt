@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
@@ -133,6 +134,44 @@ fun WeakTopicHeatmapCard(
     }
 
     val primaryWeakChapter = weakChapters.firstOrNull()
+
+    val scoreProjection = remember(subjectStats, drillAttempts, mockHistory) {
+        val totalAttempted = subjectStats.sumOf { it.attempted }
+        val totalCorrect = subjectStats.sumOf { it.correct }
+        if (totalAttempted < 5) {
+            null
+        } else {
+            val overallAcc = totalCorrect.toDouble() / totalAttempted.toDouble()
+            // NEET marking scheme (+4 / -1): net score fraction = (5*acc - 1)/4
+            val subjectWeights = mapOf(
+                NeetSubject.PHYSICS to 180.0,
+                NeetSubject.CHEMISTRY to 180.0,
+                NeetSubject.BIOLOGY to 360.0,
+            )
+            val weightedScore = subjectWeights.entries.sumOf { (subj, maxMarks) ->
+                val stat = subjectStats.firstOrNull { it.subject == subj }
+                val acc = if (stat != null && stat.attempted >= 3) {
+                    stat.correct.toDouble() / stat.attempted.toDouble()
+                } else {
+                    overallAcc
+                }
+                val netRatio = ((5.0 * acc) - 1.0) / 4.0
+                maxMarks * netRatio.coerceIn(0.0, 1.0)
+            }
+            val mid = weightedScore.toInt().coerceIn(0, 720)
+            val margin = when {
+                totalAttempted >= 100 -> 15
+                totalAttempted >= 30 -> 25
+                else -> 35
+            }
+            val low = (mid - margin).coerceAtLeast(0)
+            val high = (mid + margin).coerceAtMost(720)
+            val targetScore = 600
+            val gapToTarget = (targetScore - mid).coerceAtLeast(0)
+            val weakCount = weakChapters.size
+            Triple(Triple(low, high, mid), Pair(totalAttempted, (overallAcc * 100).toInt()), Pair(gapToTarget, weakCount))
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -353,6 +392,105 @@ fun WeakTopicHeatmapCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // Module 7: Honest Estimated NEET Score & Performance Projection
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("score_projection_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isHindi) "अनुमानित NEET स्कोर (Practice Projection)"
+                            else "Estimated NEET Score Projection",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (scoreProjection != null) {
+                        val (band, statsPair, gapPair) = scoreProjection
+                        val (low, high, mid) = band
+                        val (attemptsCount, overallPct) = statsPair
+                        val (gapToTarget, weakCount) = gapPair
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "$low–$high / 720",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "$overallPct% acc • $attemptsCount Qs",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (mid / 720f).coerceIn(0f, 1f) },
+                            color = when {
+                                mid >= 600 -> SuccessEmerald
+                                mid >= 450 -> TrapAmberBright
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                        )
+                        Text(
+                            text = if (gapToTarget > 0) {
+                                if (isHindi) "600+ लक्ष्य से लगभग $gapToTarget अंक पीछे • $weakCount कमज़ोर चैप्टर प्राथमिकता में"
+                                else "About $gapToTarget marks below 600+ goal • $weakCount weak chapter(s) flagged"
+                            } else {
+                                if (isHindi) "शानदार! वर्तमान अभ्यास 600+ रेंज में है — सटीकता बनाए रखें।"
+                                else "Strong pace! Practice trend is in the 600+ band — maintain consistency."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = if (isHindi) "नोट: यह केवल आपके ऐप अभ्यास का अनुमान है — आधिकारिक रैंक या MBBS सीट की गारंटी नहीं।"
+                            else "Estimate based on your app practice only — NOT an official rank or MBBS guarantee.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = if (isHindi) "लाइव स्कोर अनुमान अनलॉक करने के लिए कम से कम 5 MCQ हल करें।"
+                            else "Attempt 5+ MCQs to unlock live score estimate (+4/−1 NEET weighting).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = if (isHindi) "यह केवल अभ्यास विश्लेषण है — कोई रैंक/MBBS गारंटी नहीं।"
+                            else "Practice analytics only — NOT an official rank or MBBS guarantee.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             Row(

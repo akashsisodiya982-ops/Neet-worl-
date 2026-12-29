@@ -563,6 +563,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
             }
         }
     }
+    item {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Super Admin Operations & Scalability Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("• Auth & Security: RS256 Firebase Admin Token + App Check active", style = MaterialTheme.typography.bodySmall)
+                Text("• CI/CD & Rollback: GitHub Actions auto-builds APK + versioned Releases", style = MaterialTheme.typography.bodySmall)
+                Text("• Caching & Limits: 24h KV cache + 6h device cache + per-user daily caps", style = MaterialTheme.typography.bodySmall)
+                Text("• Backup: KV records retained 400d; GitHub holds full source history", style = MaterialTheme.typography.bodySmall)
+                Text("• Scale Note: Edge CDN + KV ready; 1M-user load test NOT yet run (honest status)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+    }
 }
 
 @Composable

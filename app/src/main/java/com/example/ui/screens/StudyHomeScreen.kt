@@ -104,6 +104,7 @@ fun StudyHomeScreen(
     onToggleMissionStep: (String) -> Unit = {},
     onOpenRevisionToolkit: (String, NeetSubject) -> Unit = { _, _ -> },
     onOpenFormulaVault: () -> Unit = {},
+    onOpenVirtualLab: () -> Unit = {},
     onOpenNotebook: () -> Unit = {},
     subscriptionState: SubscriptionUiState? = null,
     onOpenSubscription: () -> Unit = {},
@@ -483,6 +484,57 @@ fun StudyHomeScreen(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = "Open Formula & Reaction Vault",
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+
+            // Interactive Virtual Lab Banner (Module 9: Live Biology & Physics Sims)
+            item {
+                Surface(
+                    onClick = onOpenVirtualLab,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_virtual_lab_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Science,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) "इंटरएक्टिव वर्चुअल लैब (6 सिम्स)" else "Interactive Virtual Lab (6 Sims)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = if (isHindi) "हार्ट, सेल, DNA, ओम का नियम, लेंस रे-डायग्राम व प्रोजेक्टाइल"
+                                else "Heart, Cell, DNA, Ohm's Law, Thin Lens & Projectile",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open Interactive Virtual Lab",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }

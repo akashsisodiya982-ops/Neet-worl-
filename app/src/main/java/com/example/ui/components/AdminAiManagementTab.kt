@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,14 +18,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -33,26 +38,43 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.admin.AdminUiState
+import com.example.admin.AiModelQuotaStatus
 import com.example.admin.AiProviderStatus
+import com.example.admin.FreeServiceMeter
 import com.example.admin.PaidUpgradeItem
 import com.example.data.MultiAiRouterClient
 import com.example.data.NcertKnowledgeEngine
+import com.example.ui.theme.SuccessEmerald
+import com.example.ui.theme.TrapAmberBright
+
+private val FallbackServiceMeters = listOf(
+    FreeServiceMeter("firebase_ai_spark", "Firebase AI Logic (Gemini Client)", "Primary AI & Vision", "Spark free tier quotas (App Check protected)", "When upgrading Firebase to Blaze pay-as-you-go", "https://console.firebase.google.com/project/gen-lang-client-0843910767/usage/details"),
+    FreeServiceMeter("firebase_auth", "Firebase Auth (Google Sign-In)", "Authentication", "50,000 MAU free", "Beyond 50K monthly active users (Blaze plan)", "https://console.firebase.google.com/project/gen-lang-client-0843910767/authentication/users"),
+    FreeServiceMeter("cf_workers_free", "Cloudflare Workers (Payment & AI API)", "Backend & Edge", "100,000 requests / day free", "Above 100K req/day ($5/mo Workers Paid)", "https://dash.cloudflare.com/?to=/:account/workers/plans"),
+    FreeServiceMeter("cf_kv_free", "Cloudflare KV Storage", "Database / Cache", "100K reads/day • 1K writes/day • 1 GB free", "Above free write/read caps ($5/mo Workers Paid)", "https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces"),
+    FreeServiceMeter("github_pages_actions", "GitHub Pages + Actions APK Builds", "Hosting & CI/CD", "Unlimited static pages + 2,000 CI min/mo", "Private repo heavy CI builds ($4+/mo)", "https://github.com/akashsisodiya982-ops/Neet-worl-/actions"),
+    FreeServiceMeter("android_tts_mlkit", "Android TTS + ML Kit OCR", "Voice & PDF Scanning", "Unlimited (100% on-device ₹0)", "Never — optional cloud TTS only if enabled", "https://developers.google.com/ml-kit"),
+)
 
 private val FallbackUpgradeCatalog = listOf(
-    PaidUpgradeItem("openrouter_credits", "OpenRouter $10 Credit Unlock", "Multi-Model Backup", "$10 one-time (~₹850)", "1,000 free RPD (20× upgrade)", "Best first paid step: permanently boosts rotating :free daily limits.", "https://openrouter.ai/credits"),
-    PaidUpgradeItem("groq_dev", "Groq Developer Tier", "Fast LLM & Reasoning", "Pay-as-you-go (~₹4–₹50 / 1M tok)", "₹500 – ₹3,000 / mo", "Removes 100 RPD / 10 RPM caps for instant Physics & MCQ solutions.", "https://console.groq.com/settings/billing"),
-    PaidUpgradeItem("gemini_blaze", "Firebase Blaze (Gemini Paid)", "Primary Multimodal AI", "Free quota first, then pay-per-token", "₹800 – ₹5,000 / mo", "Scales Gemini Vision doubt photos, PDF reader & structured MCQs.", "https://console.firebase.google.com/project/gen-lang-client-0843910767/usage/details"),
-    PaidUpgradeItem("openai_api", "OpenAI API (GPT-4o / o3-mini)", "Top Reasoning & Vision", "Min $5 prepaid (~₹425)", "₹2,000 – ₹15,000 / mo", "Optional premium cross-checking for ultra-hard Physics/Chemistry.", "https://platform.openai.com/settings/organization/billing/overview"),
-    PaidUpgradeItem("anthropic_claude", "Anthropic Claude API", "Deep Tutoring", "Min $5 prepaid (~₹425)", "₹2,000 – ₹15,000 / mo", "Long-form Hindi/English conceptual tutoring at scale.", "https://console.anthropic.com/settings/billing"),
-    PaidUpgradeItem("cloudflare_paid", "Cloudflare Workers Paid + R2", "Backend & Storage", "$5 / mo (~₹425/mo)", "₹425 / mo fixed", "Scales past 100K daily requests & adds large RAG storage.", "https://dash.cloudflare.com/?to=/:account/workers/plans"),
-    PaidUpgradeItem("pinecone_qdrant", "Vector DB (Qdrant / Pinecone)", "Semantic NCERT RAG", "Free starter → $25/mo (~₹2,100/mo)", "₹0 → ₹2,100 / mo", "Full textbook semantic search for high-precision NEET retrieval.", "https://cloud.qdrant.io/"),
-    PaidUpgradeItem("elevenlabs_tts", "ElevenLabs / Sarvam Hindi Voice", "Natural Audio Professor", "$5–$22 / mo (~₹425–₹1,900/mo)", "₹425 – ₹2,500 / mo", "Upgrades Android TTS to studio-quality Hindi/Hinglish voice.", "https://elevenlabs.io/pricing"),
-    PaidUpgradeItem("sentry_monitoring", "Sentry Error Monitoring", "Crash Alerts", "Free (5K events) → $26/mo (~₹2,200/mo)", "₹0 → ₹2,200 / mo", "Detailed stack traces & ANR tracking across thousands of devices.", "https://sentry.io/pricing/"),
-    PaidUpgradeItem("google_play_console", "Google Play Developer Account", "Official Play Store", "$25 one-time (~₹2,100)", "One-time fee", "Removes sideload warning & enables Play Store auto-updates.", "https://play.google.com/console/signup"),
+    PaidUpgradeItem("openrouter_credits", "OpenRouter $10 Credit Unlock", "Multi-Model Backup", "50 RPD free (:free models)", "$10 one-time (~₹850)", "1,000 free RPD (20× upgrade)", "OPENROUTER_API_KEY", "Best first paid step: permanently boosts rotating :free daily limits.", "https://openrouter.ai/credits"),
+    PaidUpgradeItem("groq_dev", "Groq Developer Tier", "Fast LLM & Reasoning", "~100 RPD/model • ~10 RPM • ~8K TPM", "Pay-as-you-go (~₹4–₹50 / 1M tok)", "₹500 – ₹3,000 / mo", "GROQ_API_KEY", "Removes 100 RPD / 10 RPM caps for instant Physics & MCQ solutions.", "https://console.groq.com/settings/billing"),
+    PaidUpgradeItem("gemini_blaze", "Firebase Blaze (Gemini Paid)", "Primary Multimodal AI", "Spark free tier limits", "Free quota first, then pay-per-token", "₹800 – ₹5,000 / mo", "Firebase Project Billing", "Scales Gemini Vision doubt photos, PDF reader & structured MCQs.", "https://console.firebase.google.com/project/gen-lang-client-0843910767/usage/details"),
+    PaidUpgradeItem("openai_api", "OpenAI API (GPT-4o / o3-mini)", "Top Reasoning & Vision", "No permanent free tier", "Min $5 prepaid (~₹425)", "₹2,000 – ₹15,000 / mo", "OPENAI_API_KEY", "Optional premium cross-checking for ultra-hard Physics/Chemistry.", "https://platform.openai.com/settings/organization/billing/overview"),
+    PaidUpgradeItem("anthropic_claude", "Anthropic Claude API", "Deep Tutoring", "No permanent free tier", "Min $5 prepaid (~₹425)", "₹2,000 – ₹15,000 / mo", "ANTHROPIC_API_KEY", "Long-form Hindi/English conceptual tutoring at scale.", "https://console.anthropic.com/settings/billing"),
+    PaidUpgradeItem("mistral_api", "Mistral AI API", "Multilingual Fallback", "Experiment free rate limit", "Pay-as-you-go (~₹20–₹180 / 1M tok)", "₹300 – ₹2,000 / mo", "MISTRAL_API_KEY", "Independent provider for answer cross-verification.", "https://console.mistral.ai/billing"),
+    PaidUpgradeItem("cloudflare_paid", "Cloudflare Workers Paid + R2", "Backend & Storage", "100K req/day • 1K KV writes/day", "$5 / mo (~₹425/mo)", "₹425 / mo fixed", "Cloudflare Dashboard", "Scales past 100K daily requests & adds large RAG storage.", "https://dash.cloudflare.com/?to=/:account/workers/plans"),
+    PaidUpgradeItem("pinecone_qdrant", "Vector DB (Qdrant / Pinecone)", "Semantic NCERT RAG", "Free starter cluster", "Free starter → $25/mo (~₹2,100/mo)", "₹0 → ₹2,100 / mo", "QDRANT_API_KEY", "Full textbook semantic search for high-precision NEET retrieval.", "https://cloud.qdrant.io/"),
+    PaidUpgradeItem("elevenlabs_tts", "ElevenLabs / Sarvam Hindi Voice", "Natural Audio Professor", "Small monthly free quota", "$5–$22 / mo (~₹425–₹1,900/mo)", "₹425 – ₹2,500 / mo", "ELEVENLABS_API_KEY", "Upgrades Android TTS to studio-quality Hindi/Hinglish voice.", "https://elevenlabs.io/pricing"),
+    PaidUpgradeItem("stt_whisper", "Cloud Speech-to-Text (Whisper)", "Voice Doubt STT", "On-device Android STT free", "~$0.006/min (~₹0.50/min)", "₹0 → ₹500+/mo", "GROQ_API_KEY / OPENAI_API_KEY", "High-accuracy Hinglish/Hindi voice transcription backup.", "https://console.groq.com/docs/speech-text"),
+    PaidUpgradeItem("resend_email_sms", "Email & SMS Alerts (Resend / MSG91)", "OTP & Outage Alerts", "Resend 3,000 emails/mo free", "Free → ₹500–₹2,000 / mo", "₹0 → ₹1,200 / mo", "RESEND_API_KEY / MSG91_KEY", "Automated payment receipts, streak reminders & outage alerts.", "https://resend.com/pricing"),
+    PaidUpgradeItem("sentry_monitoring", "Sentry Error Monitoring", "Crash Alerts", "Free (5K events/mo)", "Free → $26/mo (~₹2,200/mo)", "₹0 → ₹2,200 / mo", "SENTRY_DSN", "Detailed stack traces & ANR tracking across thousands of devices.", "https://sentry.io/pricing/"),
+    PaidUpgradeItem("google_play_console", "Google Play Developer Account", "Official Play Store", "Direct APK on GitHub free", "$25 one-time (~₹2,100)", "One-time fee", "Play Console Account", "Removes sideload warning & enables Play Store auto-updates.", "https://play.google.com/console/signup"),
 )
 
 fun LazyListScope.aiManagementContent(
@@ -65,7 +87,7 @@ fun LazyListScope.aiManagementContent(
     val snap = state.aiSnapshot
     val localStats = MultiAiRouterClient.snapshotStats()
 
-    // Zero-Cost Safety Banner
+    // 1. Zero-Cost Safety Banner & Financial Control Summary
     item {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -81,12 +103,12 @@ fun LazyListScope.aiManagementContent(
                 Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Free-Only AI Lock: ON • Est. Spend ₹0.00",
+                        text = "Free-Only AI Lock: ON • Est. Monthly Spend ₹0.00",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Paid APIs never activate automatically. OpenRouter strictly enforces ':free' models.",
+                        text = "Paid APIs stay strictly AUTO-OFF. Every free model shows its live limit bar below so you can switch or pause manually.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -109,7 +131,7 @@ fun LazyListScope.aiManagementContent(
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Refresh AI")
+                Text("Refresh Quotas")
             }
             OutlinedButton(
                 onClick = { onTestAi("all") },
@@ -131,7 +153,7 @@ fun LazyListScope.aiManagementContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = snap?.lastTestDetail.orEmpty(),
+                    text = snap.lastTestDetail,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp),
                 )
@@ -139,7 +161,62 @@ fun LazyListScope.aiManagementContent(
         }
     }
 
-    // Live AI Usage KPIs (Server + Local Device + RAG Index)
+    // 2. Live Financial Control Center & Budget Alerts
+    item {
+        val currentBudget = snap?.monthlyBudgetLimitInr ?: 0
+        val alertPct = snap?.budgetAlertPercent ?: 80
+        val st = snap?.stats
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Financial Control Center", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "Current Spend: ₹${st?.estimatedCostInr ?: 0} / Budget Cap: ₹$currentBudget • Alert at $alertPct% limit",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "API: ₹0 • Hosting (GH Pages): ₹0 • Backend/KV (CF Free): ₹0 • Voice/OCR (On-Device): ₹0",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (snap != null) {
+                    Text("Monthly Budget Alert Cap", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(0, 500, 1500, 3000)) { amt ->
+                            FilterChip(
+                                selected = currentBudget == amt,
+                                onClick = { onUpdateAiConfig(mapOf("monthlyBudgetLimitInr" to amt)) },
+                                label = { Text(if (amt == 0) "₹0 Lock" else "₹$amt") },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                    Text("Warn Before Free Limit Ends At", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(70, 80, 90).forEach { pct ->
+                            FilterChip(
+                                selected = alertPct == pct,
+                                onClick = { onUpdateAiConfig(mapOf("budgetAlertPercent" to pct)) },
+                                label = { Text("$pct%") },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Live AI Usage KPIs (Server + Local Device + RAG Index)
     item {
         val st = snap?.stats
         Surface(
@@ -154,7 +231,7 @@ fun LazyListScope.aiManagementContent(
                     text = if (st != null) {
                         "Server Total: ${st.totalRequests} • OK: ${st.successRequests} • Fail: ${st.failedRequests} • Cache Hits: ${st.cacheHits} • Today: ${st.todayRequests} • Cooldowns: ${snap.activeCooldownCount}"
                     } else {
-                        "Push backend updates to load live server router stats."
+                        "Push payment-backend updates to load live per-model quota bars from Cloudflare."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -168,10 +245,59 @@ fun LazyListScope.aiManagementContent(
         }
     }
 
-    // Active Free Providers
+    // 4. Per-Model Free Limit Level Bars + ON/OFF Switch + Quick Switch Primary
+    if (snap != null && snap.modelQuotas.isNotEmpty()) {
+        item {
+            Column(modifier = Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text("Live Model Limit Levels (Used vs Free Cap)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "Pause any model nearing its free limit or switch routing instantly to another free model.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(snap.modelQuotas, key = { it.key }) { mq ->
+            ModelQuotaLevelCard(
+                quota = mq,
+                isMutating = state.isMutating,
+                onToggleModel = { enabled ->
+                    onUpdateAiConfig(
+                        mapOf(
+                            "toggleModelKey" to mq.key,
+                            "toggleModelEnabled" to enabled,
+                        )
+                    )
+                },
+                onMakePrimary = {
+                    val patch = when (mq.provider) {
+                        "groq" -> when {
+                            mq.model.contains("120b") -> mapOf("groqReasoningModel" to mq.model, "groqEnabled" to true)
+                            mq.model.contains("20b") -> mapOf("groqFastModel" to mq.model, "groqEnabled" to true)
+                            else -> mapOf("groqGeneralModel" to mq.model, "groqEnabled" to true)
+                        }
+                        "openrouter" -> if (mq.model.contains("-vl")) {
+                            mapOf("openRouterVisionModel" to mq.model, "openRouterEnabled" to true)
+                        } else {
+                            mapOf("openRouterTextModel" to mq.model, "openRouterEnabled" to true)
+                        }
+                        else -> emptyMap()
+                    }
+                    if (patch.isNotEmpty()) {
+                        onUpdateAiConfig(patch + mapOf("toggleModelKey" to mq.key, "toggleModelEnabled" to true))
+                    }
+                },
+            )
+        }
+    }
+
+    // 5. Active Free Providers Master Switches
     if (snap != null) {
         item {
-            Text("Connected Free AI Providers", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Provider Master Switches", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         }
         items(snap.providers, key = { it.id }) { p ->
             ProviderStatusCard(
@@ -186,7 +312,7 @@ fun LazyListScope.aiManagementContent(
             )
         }
 
-        // Model Switchers & Cost-Saving Controls
+        // Router Controls & Quota Protection
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -195,35 +321,7 @@ fun LazyListScope.aiManagementContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Smart Router & Model Selection", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-
-                    if (snap.groqModels.isNotEmpty()) {
-                        Text("Groq Fast/General Model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(snap.groqModels) { m ->
-                                FilterChip(
-                                    selected = snap.config.groqFastModel == m,
-                                    onClick = { onUpdateAiConfig(mapOf("groqFastModel" to m)) },
-                                    label = { Text(m.substringAfterLast('/')) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (snap.openRouterModels.isNotEmpty()) {
-                        Text("OpenRouter Model (:free locked)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(snap.openRouterModels) { m ->
-                                FilterChip(
-                                    selected = snap.config.openRouterTextModel == m,
-                                    onClick = { onUpdateAiConfig(mapOf("openRouterTextModel" to m)) },
-                                    label = { Text(m.substringAfterLast('/')) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                )
-                            }
-                        }
-                    }
+                    Text("Smart Router & Quota Protection", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -263,13 +361,29 @@ fun LazyListScope.aiManagementContent(
         }
     }
 
-    // Paid Platform & API Upgrade Catalog (1-click official pricing links, AUTO-OFF)
+    // 6. All Running Free Services Limit Meters
+    val meters = snap?.serviceMeters?.takeIf { it.isNotEmpty() } ?: FallbackServiceMeters
+    item {
+        Column(modifier = Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("All Free Services & When Paid Starts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                text = "Track every free infrastructure service so you know exactly when paid billing would start.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    items(meters, key = { it.id }) { svc ->
+        FreeServiceMeterCard(meter = svc, onOpenUrl = onOpenUrl)
+    }
+
+    // 7. Paid Services Future Marketplace (1-click official pricing links, AUTO-OFF)
     val catalog = snap?.paidUpgradeCatalog?.takeIf { it.isNotEmpty() } ?: FallbackUpgradeCatalog
     item {
         Column(modifier = Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Paid API & Big-Platform Upgrade Catalog", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Paid Services Future Marketplace", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                text = "Locked OFF until you decide to upgrade. Tap any card to open the official billing page & see exact cost.",
+                text = "Locked AUTO-OFF until you approve budget & add keys. Shows Free Plan, Paid Cost, API Key & Billing Link.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -277,6 +391,207 @@ fun LazyListScope.aiManagementContent(
     }
     items(catalog, key = { it.id }) { item ->
         PaidUpgradeCard(item = item, onOpenUrl = onOpenUrl)
+    }
+}
+
+@Composable
+private fun ModelQuotaLevelCard(
+    quota: AiModelQuotaStatus,
+    isMutating: Boolean,
+    onToggleModel: (Boolean) -> Unit,
+    onMakePrimary: () -> Unit,
+) {
+    val barColor = when (quota.levelStatus) {
+        "EXHAUSTED" -> MaterialTheme.colorScheme.error
+        "NEAR_LIMIT" -> TrapAmberBright
+        "PAUSED", "NEEDS_KEY" -> MaterialTheme.colorScheme.outline
+        else -> SuccessEmerald
+    }
+    val statusBadge = when (quota.levelStatus) {
+        "EXHAUSTED" -> "LIMIT HIT"
+        "NEAR_LIMIT" -> "NEAR LIMIT"
+        "PAUSED" -> "PAUSED"
+        "NEEDS_KEY" -> "NEEDS KEY"
+        else -> "HEALTHY"
+    }
+    val fraction = (quota.percentUsed / 100f).coerceIn(0f, 1f)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (quota.levelStatus == "EXHAUSTED" || quota.levelStatus == "NEAR_LIMIT") 1.5.dp else 1.dp,
+            color = if (quota.levelStatus == "EXHAUSTED") MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+            else if (quota.levelStatus == "NEAR_LIMIT") TrapAmberBright.copy(alpha = 0.7f)
+            else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = quota.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (quota.isActivePrimary) {
+                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
+                                Text(
+                                    "ACTIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "${quota.capability} • ${quota.model}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = quota.enabled,
+                    enabled = !isMutating,
+                    onCheckedChange = onToggleModel,
+                )
+            }
+
+            // Visual Free Quota Level Bar
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (quota.levelStatus == "NEAR_LIMIT" || quota.levelStatus == "EXHAUSTED") {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = barColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = "Used: ${quota.usedToday} / ${quota.dailyFreeLimit} RPD (${quota.percentUsed}%) • Left: ${quota.remainingToday}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(shape = RoundedCornerShape(50), color = barColor.copy(alpha = 0.16f)) {
+                        Text(
+                            statusBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = barColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    color = barColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50)),
+                )
+            }
+
+            Text(
+                text = "Month: ${quota.usedMonth} • ${quota.rpmLimit} RPM${if (quota.tpmLimit > 0) " • ${quota.tpmLimit} TPM" else ""} • ${quota.resetHint}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "Paid starts: ${quota.whenPaidStarts}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            if (!quota.isActivePrimary && quota.configured) {
+                OutlinedButton(
+                    onClick = onMakePrimary,
+                    enabled = !isMutating,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("Switch Active Routing to This Model")
+                }
+            }
+            if (quota.lastError.isNotBlank()) {
+                Text(
+                    text = "Last error: ${quota.lastError}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreeServiceMeterCard(
+    meter: FreeServiceMeter,
+    onOpenUrl: (String) -> Unit,
+) {
+    val barColor = if (meter.status == "NEAR_LIMIT") TrapAmberBright else SuccessEmerald
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(meter.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(meter.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Surface(shape = RoundedCornerShape(50), color = barColor.copy(alpha = 0.16f)) {
+                    Text(
+                        if (meter.status == "NEAR_LIMIT") "NEAR CAP" else "FREE ₹0",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = barColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Text("Free Limit: ${meter.freeLimit}", style = MaterialTheme.typography.bodySmall)
+            if (meter.dailyLimit > 0) {
+                val frac = (meter.percentUsed / 100f).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { frac },
+                    color = barColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
+                )
+                Text(
+                    text = "Today: ${meter.usedToday} / ${meter.dailyLimit} (${meter.percentUsed}%) • Left: ${(meter.dailyLimit - meter.usedToday).coerceAtLeast(0)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("Paid starts: ${meter.whenPaidStarts}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            OutlinedButton(
+                onClick = { onOpenUrl(meter.url) },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("View Live Quota Console")
+            }
+        }
     }
 }
 
@@ -346,7 +661,15 @@ private fun PaidUpgradeCard(item: PaidUpgradeItem, onOpenUrl: (String) -> Unit) 
                 }
             }
             Text("${item.category} • ${item.estimatedCost}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Text("Budget: ${item.monthlyBudgetHint}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (item.freePlan.isNotBlank()) {
+                Text("Free Plan: ${item.freePlan}", style = MaterialTheme.typography.labelSmall, color = SuccessEmerald)
+            }
+            Text(
+                text = "Budget: ${item.monthlyBudgetHint}" +
+                    (if (item.apiKeyName.isNotBlank()) " • Key: ${item.apiKeyName}" else ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(item.whyNeeded, style = MaterialTheme.typography.bodySmall)
             OutlinedButton(
                 onClick = { onOpenUrl(item.url) },

@@ -90,6 +90,7 @@ import com.example.ui.components.PrivacyAndAboutSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.ui.components.SubscriptionPaywallGate
 import com.example.ui.components.SubscriptionPaywallSheet
+import com.example.ui.components.VirtualLabScreen
 import kotlinx.coroutines.delay
 import com.example.ui.screens.DrillScreen
 import com.example.ui.screens.MentorChatScreen
@@ -189,6 +190,7 @@ fun ProfNeetApp() {
     val activeLanguage by vm.activeLanguage.collectAsStateWithLifecycle()
     val activeChapter by vm.activeChapter.collectAsStateWithLifecycle()
     val activeSubject by vm.activeSubject.collectAsStateWithLifecycle()
+    val mentorNcertContext by vm.mentorNcertContext.collectAsStateWithLifecycle()
     val drillState by vm.drillState.collectAsStateWithLifecycle()
     val doubtState by vm.doubtState.collectAsStateWithLifecycle()
     val openDoubtTrigger by vm.openDoubtModeTrigger.collectAsStateWithLifecycle()
@@ -217,6 +219,7 @@ fun ProfNeetApp() {
     val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showFormulaVault by remember { mutableStateOf(false) }
+    var showVirtualLab by remember { mutableStateOf(false) }
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showPaywallSheet by remember { mutableStateOf(false) }
@@ -447,6 +450,7 @@ fun ProfNeetApp() {
                                 homeToolkitTarget = topic to subj
                             },
                             onOpenFormulaVault = { showFormulaVault = true },
+                            onOpenVirtualLab = { showVirtualLab = true },
                             onOpenNotebook = { vm.selectTab(MainTab.NOTEBOOK) },
                             subscriptionState = subscriptionState,
                             onOpenSubscription = {
@@ -520,6 +524,17 @@ fun ProfNeetApp() {
                             activeLanguage = activeLanguage,
                             activeChapter = activeChapter,
                             activeSubject = activeSubject,
+                            mentorNcertContext = mentorNcertContext,
+                            onConnectNcertChapter = vm::attachMentorNcertChapter,
+                            onPickNcertPdf = { uri, start, end ->
+                                vm.attachMentorNcertPdf(context, uri, start, end)
+                            },
+                            onScanNcertPageRange = { start, end ->
+                                vm.scanMentorNcertPageRange(context, start, end)
+                            },
+                            onUpdateNcertTopic = vm::updateMentorNcertTopic,
+                            onClearNcertContext = vm::clearMentorNcertContext,
+                            onShowMessage = vm::showMessage,
                             onToggleLanguage = vm::toggleLanguage,
                             onSendMessage = vm::sendMentorMessage,
                             onNewSession = { vm.startNewSession() },
@@ -903,6 +918,13 @@ fun ProfNeetApp() {
             masteryVm = masteryVm,
             onShowMessage = vm::showMessage,
             onDismiss = { showFormulaVault = false },
+        )
+    }
+
+    if (showVirtualLab) {
+        VirtualLabScreen(
+            isHindi = activeLanguage == TeachingLanguage.HINDI,
+            onDismiss = { showVirtualLab = false },
         )
     }
 

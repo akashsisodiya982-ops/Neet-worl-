@@ -24,11 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,6 +84,11 @@ fun NotebookScreen(
 ) {
     var selectedKind by remember { mutableStateOf<BookmarkKind?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var mistakeSearchQuery by remember { mutableStateOf("") }
+    var mistakeSubjectFilter by remember { mutableStateOf<NeetSubject?>(null) }
+    var mistakeCategoryFilter by remember { mutableStateOf<ErrorCategory?>(null) }
+    var mistakesOnly by remember { mutableStateOf(false) }
+    var showAllLogs by remember { mutableStateOf(false) }
 
     val filtered = remember(bookmarks, selectedKind) {
         if (selectedKind == null) bookmarks else bookmarks.filter { it.kindEnum == selectedKind }
@@ -91,6 +98,43 @@ fun NotebookScreen(
     }
     val wrongAttempts = remember(drillAttempts) {
         drillAttempts.filter { !it.correct }
+    }
+    val hasActiveLogFilter = mistakeSearchQuery.isNotBlank() ||
+        mistakeSubjectFilter != null ||
+        mistakeCategoryFilter != null ||
+        mistakesOnly
+    val filteredAttempts = remember(
+        drillAttempts,
+        mistakeSearchQuery,
+        mistakeSubjectFilter,
+        mistakeCategoryFilter,
+        mistakesOnly,
+    ) {
+        val q = mistakeSearchQuery.trim()
+        drillAttempts.filter { att ->
+            if (mistakesOnly && att.correct) return@filter false
+            if (mistakeSubjectFilter != null && att.subjectEnum != mistakeSubjectFilter) return@filter false
+            if (mistakeCategoryFilter != null) {
+                if (att.correct) return@filter false
+                val cat = att.errorCategoryEnum ?: ErrorCategory.CONCEPT_GAP
+                if (cat != mistakeCategoryFilter) return@filter false
+            }
+            if (q.isNotEmpty()) {
+                val matches = att.questionText.contains(q, ignoreCase = true) ||
+                    att.chapter.contains(q, ignoreCase = true) ||
+                    att.subjectEnum.label.contains(q, ignoreCase = true) ||
+                    (att.errorCategoryEnum?.label?.contains(q, ignoreCase = true) == true)
+                if (!matches) return@filter false
+            }
+            true
+        }
+    }
+    val displayedAttempts = remember(filteredAttempts, hasActiveLogFilter, showAllLogs) {
+        when {
+            showAllLogs -> filteredAttempts
+            hasActiveLogFilter -> filteredAttempts.take(40)
+            else -> filteredAttempts.take(12)
+        }
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -202,13 +246,144 @@ fun NotebookScreen(
 
             if (drillAttempts.isNotEmpty()) {
                 item {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Recent Drill Log",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Mistake & Drill Log",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${filteredAttempts.size} / ${drillAttempts.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = mistakeSearchQuery,
+                            onValueChange = { mistakeSearchQuery = it },
+                            placeholder = { Text("Search chapter, question, error…") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search mistakes",
+                                )
+                            },
+                            trailingIcon = {
+                                if (mistakeSearchQuery.isNotBlank()) {
+                                    IconButton(onClick = { mistakeSearchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear search",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("mistake_search_input"),
+                        )
+
+                        // Subject + Mistakes-only filter row
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = mistakesOnly,
+                                    onClick = { mistakesOnly = !mistakesOnly },
+                                    label = { Text("Wrong Only (${wrongAttempts.size})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                    modifier = Modifier.testTag("mistake_filter_wrong_only"),
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = mistakeSubjectFilter == null,
+                                    onClick = { mistakeSubjectFilter = null },
+                                    label = { Text("All Subj") },
+                                )
+                            }
+                            items(NeetSubject.coreSubjects) { subj ->
+                                FilterChip(
+                                    selected = mistakeSubjectFilter == subj,
+                                    onClick = {
+                                        mistakeSubjectFilter = if (mistakeSubjectFilter == subj) null else subj
+                                    },
+                                    label = { Text(subj.shortLabel) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                )
+                            }
+                        }
+
+                        // Error Category filter row
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = mistakeCategoryFilter == null,
+                                    onClick = { mistakeCategoryFilter = null },
+                                    label = { Text("All Errors") },
+                                )
+                            }
+                            items(ErrorCategory.entries) { cat ->
+                                FilterChip(
+                                    selected = mistakeCategoryFilter == cat,
+                                    onClick = {
+                                        mistakeCategoryFilter = if (mistakeCategoryFilter == cat) null else cat
+                                    },
+                                    label = { Text(cat.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
-                items(drillAttempts.take(8), key = { it.id }) { att ->
+                if (displayedAttempts.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "No matching attempts found",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        mistakeSearchQuery = ""
+                                        mistakeSubjectFilter = null
+                                        mistakeCategoryFilter = null
+                                        mistakesOnly = false
+                                    },
+                                ) {
+                                    Text("Reset Filters")
+                                }
+                            }
+                        }
+                    }
+                }
+                items(displayedAttempts, key = { it.id }) { att ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -263,6 +438,16 @@ fun NotebookScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if (filteredAttempts.size > displayedAttempts.size) {
+                    item {
+                        TextButton(
+                            onClick = { showAllLogs = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Show all ${filteredAttempts.size} attempts")
                         }
                     }
                 }

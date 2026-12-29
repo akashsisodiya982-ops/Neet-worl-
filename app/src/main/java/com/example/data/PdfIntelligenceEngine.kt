@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Log
+import com.example.util.isStreamOrSerializationError
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -345,12 +346,13 @@ Evaluate accurately and kindly:
             model.generateContentStream(prompt).collect { chunk ->
                 buffer.append(chunk.text.orEmpty())
             }
-            buffer.toString()
+            val result = buffer.toString()
+            if (result.isBlank()) model.generateContent(prompt).text.orEmpty() else result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isSafeUnknownFailure(e)) throw e
-            Log.w(ENGINE_TAG, "Stream hit UnknownException; retrying unary generateContent", e)
+            if (!isSafeUnknownFailure(e) && !isStreamOrSerializationError(e)) throw e
+            Log.w(ENGINE_TAG, "Stream hit ${e.javaClass.simpleName}; retrying unary generateContent", e)
             model.generateContent(prompt).text.orEmpty()
         }
     }
@@ -370,6 +372,7 @@ Evaluate accurately and kindly:
 
     private fun isTransientFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (isStreamOrSerializationError(e)) return true
         if (isSafeUnknownFailure(e)) return true
         if (e is ServerException) {
             val msg = e.message.orEmpty().lowercase()

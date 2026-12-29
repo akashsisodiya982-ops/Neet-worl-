@@ -2,6 +2,7 @@ package com.example.data
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.util.isStreamOrSerializationError
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -252,6 +253,7 @@ class ProfNeetAiService {
         userPrompt: String,
         language: TeachingLanguage,
         attachedBitmap: Bitmap? = null,
+        ncertContextBlock: String = "",
         onPartialText: (String) -> Unit,
     ): String {
         val langTag = when (language) {
@@ -259,18 +261,30 @@ class ProfNeetAiService {
             TeachingLanguage.HINGLISH -> "[LOCKED MEDIUM: Hinglish — natural conversational Hindi in Latin script, keep all scientific terms strictly in standard English.]"
             TeachingLanguage.ENGLISH -> "[LOCKED MEDIUM: ENGLISH. ALWAYS write your entire response in crisp, standard English. NEVER switch to Hindi.]"
         }
+        val hasNcertContext = ncertContextBlock.isNotBlank()
         val ragPrefix = NcertKnowledgeEngine.buildVerifiedPromptPrefix(
-            query = userPrompt,
+            query = if (hasNcertContext) "$userPrompt ${ncertContextBlock.take(240)}" else userPrompt,
             hasImage = attachedBitmap != null,
         )
         val taskKind = NcertKnowledgeEngine.classifyTask(userPrompt, hasImage = attachedBitmap != null)
-        if (attachedBitmap == null) {
+        // Skip cache when a custom NCERT page/chapter is attached so cross-questions stay anchored to the exact text.
+        val allowCache = attachedBitmap == null && !hasNcertContext && history.isEmpty()
+        if (allowCache) {
             MultiAiRouterClient.getCached(taskKind, language, userPrompt)?.let { cached ->
                 onPartialText(cached.text)
                 return cached.text
             }
         }
-        val finalPrompt = "$langTag\n$ragPrefix\n$userPrompt"
+        val finalPrompt = buildString {
+            appendLine(langTag)
+            appendLine(ragPrefix)
+            if (hasNcertContext) {
+                appendLine()
+                appendLine(ncertContextBlock)
+                appendLine()
+            }
+            append(userPrompt)
+        }
 
         val messageContent = content {
             if (attachedBitmap != null) {
@@ -279,8 +293,13 @@ class ProfNeetAiService {
             text(finalPrompt)
         }
 
-        return try {
-            val reply = runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+        suspend fun sendUnary(model: GenerativeModel): String {
+            val chat = model.startChat(history = history)
+            return chat.sendMessage(messageContent).text.orEmpty()
+        }
+
+        suspend fun sendStreamThenUnary(model: GenerativeModel): String {
+            return try {
                 val chat = model.startChat(history = history)
                 val buffer = StringBuilder()
                 chat.sendMessageStream(messageContent).collect { chunk ->
@@ -290,9 +309,49 @@ class ProfNeetAiService {
                         onPartialText(buffer.toString())
                     }
                 }
-                buffer.toString()
+                val result = buffer.toString()
+                if (result.isBlank()) {
+                    Log.w(AI_TAG, "Stream returned empty text; retrying unary sendMessage")
+                    val unary = sendUnary(model)
+                    if (unary.isNotBlank()) onPartialText(unary)
+                    unary
+                } else {
+                    result
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isStreamOrSerializationError(e) && !isSafeUnknownFailure(e)) throw e
+                Log.w(AI_TAG, "Mentor stream hit ${e.javaClass.simpleName} (${e.message}); retrying unary sendMessage", e)
+                val unary = sendUnary(model)
+                if (unary.isNotBlank()) onPartialText(unary)
+                unary
             }
-            if (attachedBitmap == null && reply.isNotBlank()) {
+        }
+
+        return try {
+            val reply = try {
+                withTimeout(PRIMARY_TIMEOUT_MS) { sendStreamThenUnary(primaryChatModel) }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(AI_TAG, "Primary mentor model ($PRIMARY_MODEL) timed out; falling back to unary $FALLBACK_MODEL", e)
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    val unary = sendUnary(fallbackChatModel)
+                    if (unary.isNotBlank()) onPartialText(unary)
+                    unary
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) throw e
+                Log.w(AI_TAG, "Primary mentor model hit transient error (${e.javaClass.simpleName}); falling back to unary $FALLBACK_MODEL", e)
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    val unary = sendUnary(fallbackChatModel)
+                    if (unary.isNotBlank()) onPartialText(unary)
+                    unary
+                }
+            }
+            if (allowCache && reply.isNotBlank()) {
                 MultiAiRouterClient.putCached(taskKind, language, userPrompt, reply, "gemini", PRIMARY_MODEL)
             }
             reply
@@ -300,9 +359,18 @@ class ProfNeetAiService {
             throw e
         } catch (e: Exception) {
             if (attachedBitmap == null && isTransientAiFailure(e)) {
+                val routedPrompt = buildString {
+                    appendLine(ragPrefix)
+                    if (hasNcertContext) {
+                        appendLine()
+                        appendLine(ncertContextBlock.take(3500))
+                        appendLine()
+                    }
+                    append("Student question: $userPrompt")
+                }
                 val routed = MultiAiRouterClient.tryRouteViaServerFree(
                     taskKind = taskKind,
-                    prompt = "$ragPrefix\nStudent question: $userPrompt",
+                    prompt = routedPrompt,
                     language = language,
                     requireJson = false,
                     verifySecondModel = taskKind == AiTaskKind.PHYSICS_NUMERICAL || taskKind == AiTaskKind.CHEMISTRY_REACTION,
@@ -372,11 +440,7 @@ Double-check all calculations, units, signs, and NCERT facts before returning JS
 """.trimIndent()
 
         val jsonText = runWithFallback(primaryDrillModel, fallbackDrillModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
-            buffer.toString()
+            collectStreamWithUnaryFallback(model, prompt)
         }
         if (jsonText.isBlank()) {
             throw IllegalStateException("Prof. NEET returned an empty drill question. Please retry.")
@@ -437,11 +501,7 @@ ${doubtText.ifBlank { "Solve the NEET question shown in the attached image step 
         }
 
         val jsonText = runWithFallback(primaryDoubtModel, fallbackDoubtModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(messageContent).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
-            buffer.toString()
+            collectStreamWithUnaryFallback(model, messageContent)
         }
         if (jsonText.isBlank()) {
             throw IllegalStateException("Prof. NEET returned an empty doubt breakdown. Please retry.")
@@ -482,11 +542,7 @@ ${doubtText.ifBlank { "Solve the NEET question shown in the attached image step 
         }
         val jsonText = try {
             runWithFallback(primaryReaderLinesModel, fallbackReaderLinesModel) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(messageContent).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                collectStreamWithUnaryFallback(model, messageContent)
             }
         } catch (e: Exception) {
             if (!isRecitationFailure(e)) throw e
@@ -500,11 +556,7 @@ ${doubtText.ifBlank { "Solve the NEET question shown in the attached image step 
                 )
             }
             withTimeout(FALLBACK_TIMEOUT_MS) {
-                val buffer = StringBuilder()
-                fallbackReaderLinesModel.generateContentStream(briefPrompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                collectStreamWithUnaryFallback(fallbackReaderLinesModel, briefPrompt)
             }
         }
         if (jsonText.isBlank()) return emptyList()
@@ -526,11 +578,7 @@ Each line should be 1-2 crisp, speakable sentences covering core definitions, NC
 Use completely original wording — do NOT invent page numbers or quote copyrighted pages verbatim.
 """.trimIndent()
         val jsonText = runWithFallback(primaryReaderLinesModel, fallbackReaderLinesModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
-            buffer.toString()
+            collectStreamWithUnaryFallback(model, prompt)
         }
         if (jsonText.isBlank()) return emptyList()
         val arr = JSONObject(jsonText).optJSONArray("lines") ?: JSONArray()
@@ -562,11 +610,7 @@ $numbered
 """.trimIndent()
         val jsonText = try {
             runWithFallback(primaryReaderLinesModel, fallbackReaderLinesModel) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                collectStreamWithUnaryFallback(model, prompt)
             }
         } catch (e: Exception) {
             if (!isRecitationFailure(e)) throw e
@@ -576,11 +620,7 @@ Rewrite the meaning of each numbered point simply in ${targetLanguage.displayNam
 $numbered
 """.trimIndent()
             withTimeout(FALLBACK_TIMEOUT_MS) {
-                val buffer = StringBuilder()
-                fallbackReaderLinesModel.generateContentStream(safePrompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                collectStreamWithUnaryFallback(fallbackReaderLinesModel, safePrompt)
             }
         }
         if (jsonText.isBlank()) return emptyList()
@@ -856,16 +896,12 @@ Instructions:
 
         val text = try {
             runWithFallback(primaryChatModel, fallbackChatModel) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
-                }
-                buffer.toString()
+                collectStreamWithUnaryFallback(model, prompt)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (isSafeUnknownFailure(e)) {
+            if (isSafeUnknownFailure(e) || isStreamOrSerializationError(e)) {
                 withTimeout(FALLBACK_TIMEOUT_MS) {
                     fallbackChatModel.generateContent(prompt).text.orEmpty()
                 }
@@ -874,6 +910,46 @@ Instructions:
             }
         }
         return text.trim().ifBlank { "Please retry — I couldn't generate a reply for that question." }
+    }
+
+    private suspend fun collectStreamWithUnaryFallback(
+        model: GenerativeModel,
+        prompt: String,
+    ): String {
+        return try {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            val result = buffer.toString()
+            if (result.isBlank()) model.generateContent(prompt).text.orEmpty() else result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isSafeUnknownFailure(e) && !isStreamOrSerializationError(e)) throw e
+            Log.w(AI_TAG, "Stream hit ${e.javaClass.simpleName} (${e.message}); retrying unary generateContent", e)
+            model.generateContent(prompt).text.orEmpty()
+        }
+    }
+
+    private suspend fun collectStreamWithUnaryFallback(
+        model: GenerativeModel,
+        input: Content,
+    ): String {
+        return try {
+            val buffer = StringBuilder()
+            model.generateContentStream(input).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            val result = buffer.toString()
+            if (result.isBlank()) model.generateContent(input).text.orEmpty() else result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isSafeUnknownFailure(e) && !isStreamOrSerializationError(e)) throw e
+            Log.w(AI_TAG, "Stream hit ${e.javaClass.simpleName} (${e.message}); retrying unary generateContent", e)
+            model.generateContent(input).text.orEmpty()
+        }
     }
 
     private fun isRecitationFailure(e: Exception): Boolean =
@@ -891,6 +967,7 @@ Instructions:
 
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (isStreamOrSerializationError(e)) return true
         if (isSafeUnknownFailure(e)) return true
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
