@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -41,6 +45,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,7 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -82,6 +88,9 @@ import java.util.Locale
 private val AdminTabs = listOf("Overview", "Users", "Alerts", "AI", "Controls")
 private val UserFilters = listOf(
     "ALL" to "All",
+    "VERIFIED_PAID" to "Razorpay Paid",
+    "MANUAL_GRANT" to "Manual/Free",
+    "HAS_PHONE" to "With Phone",
     "NO_PAYMENT" to "Unpaid",
     "TRIAL_EXPIRED" to "Expired/Left",
     "REVOKED" to "Paused",
@@ -100,7 +109,7 @@ fun AdminDashboardScreen(
     onUpdateAppConfig: (Map<String, Any>) -> Unit = {},
     onRunSelfTest: () -> Unit,
     onSendTestAlert: () -> Unit,
-    onManageUser: (String, String) -> Unit,
+    onManageUser: (String, String, Int?, String?) -> Unit,
     onResolveAlert: (String?, Boolean, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -109,6 +118,8 @@ fun AdminDashboardScreen(
     var selectedFilter by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
     var manualEmail by remember { mutableStateOf("") }
+    var drillDownTarget by remember { mutableStateOf<AdminDrillDownTarget?>(null) }
+    var unpauseRequest by remember { mutableStateOf<UnpauseRequest?>(null) }
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -151,16 +162,18 @@ fun AdminDashboardScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Admin Control Panel",
+                        text = "Admin Panel",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Live users, ads, payments & auto-alerts",
+                        text = "Real Razorpay sync, users & controls",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(
@@ -234,13 +247,23 @@ fun AdminDashboardScreen(
                 }
             }
 
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selectedTab,
+                edgePadding = 8.dp,
+            ) {
                 AdminTabs.forEachIndexed { idx, title ->
                     val label = if (idx == 2 && alertCount > 0) "$title ($alertCount)" else title
                     Tab(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
-                        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        text = {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        },
                         modifier = Modifier.testTag("admin_tab_${title.lowercase()}"),
                     )
                 }
@@ -255,7 +278,12 @@ fun AdminDashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (selectedTab) {
-                        0 -> overviewContent(summary, state, onRunSelfTest)
+                        0 -> overviewContent(
+                            summary = summary,
+                            state = state,
+                            onRunSelfTest = onRunSelfTest,
+                            onOpenDrillDown = { drillDownTarget = it },
+                        )
                         1 -> usersContent(
                             users = summary?.users.orEmpty(),
                             selectedFilter = selectedFilter,
@@ -264,6 +292,14 @@ fun AdminDashboardScreen(
                             onSearchChange = { searchQuery = it },
                             isMutating = state.isMutating,
                             onManageUser = onManageUser,
+                            onRequestUnpause = { unpauseRequest = it },
+                            onInspectUser = { u ->
+                                drillDownTarget = AdminDrillDownTarget.UsersList(
+                                    title = u.displayName.ifBlank { u.email },
+                                    subtitle = "Complete student profile & Razorpay status",
+                                    users = listOf(u),
+                                )
+                            },
                         )
                         2 -> alertsContent(
                             alerts = summary?.alerts.orEmpty(),
@@ -286,6 +322,15 @@ fun AdminDashboardScreen(
                             onEmailChange = { manualEmail = it },
                             isMutating = state.isMutating,
                             onManageUser = onManageUser,
+                            onRequestUnpauseEmail = { email ->
+                                val clean = email.trim().lowercase()
+                                val match = summary?.users?.firstOrNull { it.email.equals(clean, ignoreCase = true) }
+                                unpauseRequest = UnpauseRequest(
+                                    email = clean,
+                                    displayName = match?.displayName.orEmpty(),
+                                    pausedRemainingDays = match?.pausedRemainingDays ?: 0,
+                                )
+                            },
                             onRunSelfTest = onRunSelfTest,
                             onSendTestAlert = onSendTestAlert,
                             onOpenUrl = { url ->
@@ -297,12 +342,40 @@ fun AdminDashboardScreen(
             }
         }
     }
+
+    val activeDrillDown = drillDownTarget
+    if (activeDrillDown != null) {
+        AdminDrillDownSheet(
+            target = activeDrillDown,
+            isMutating = state.isMutating,
+            onManageUser = onManageUser,
+            onRequestUnpause = { req ->
+                drillDownTarget = null
+                unpauseRequest = req
+            },
+            onDismiss = { drillDownTarget = null },
+        )
+    }
+
+    val activeUnpause = unpauseRequest
+    if (activeUnpause != null) {
+        UnpauseUserDialog(
+            request = activeUnpause,
+            isMutating = state.isMutating,
+            onConfirm = { days, planType ->
+                unpauseRequest = null
+                onManageUser(activeUnpause.email, "unpause", days, planType)
+            },
+            onDismiss = { unpauseRequest = null },
+        )
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
     summary: AdminSummary?,
     state: AdminUiState,
     onRunSelfTest: () -> Unit,
+    onOpenDrillDown: (AdminDrillDownTarget) -> Unit,
 ) {
     if (summary == null) {
         item {
@@ -324,26 +397,218 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
     }
 
     val s = summary.stats
+    val rzp = summary.razorpaySummary
+    val allUsers = summary.users
+    val verifiedActiveUsers = allUsers.filter {
+        (it.status == "TRIAL_ACTIVE" || it.status == "MONTHLY_ACTIVE") && it.isVerifiedRazorpayPayment
+    }
+    val verifiedTrialUsers = allUsers.filter { it.status == "TRIAL_ACTIVE" && it.isVerifiedRazorpayPayment }
+    val verifiedMonthlyUsers = allUsers.filter { it.status == "MONTHLY_ACTIVE" && it.isVerifiedRazorpayPayment }
+    val manualGrantUsers = allUsers.filter {
+        (it.status == "TRIAL_ACTIVE" || it.status == "MONTHLY_ACTIVE") && !it.isVerifiedRazorpayPayment
+    }
+    val expiredUsers = allUsers.filter { it.status == "TRIAL_EXPIRED" }
+
+    item {
+        val synced = rzp.synced
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (synced) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+            },
+            onClick = {
+                onOpenDrillDown(
+                    AdminDrillDownTarget.RazorpayPaymentsList(
+                        title = "Razorpay Captured Payments",
+                        subtitle = if (synced) {
+                            "${rzp.capturedCount} captured • ₹${rzp.capturedRevenueInr} net (${rzp.refundedCount} refunded)"
+                        } else {
+                            "Offline mode — check Razorpay API keys"
+                        },
+                        payments = summary.razorpayPayments,
+                        synced = rzp.synced,
+                        syncError = rzp.syncError,
+                    ),
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_razorpay_sync_banner"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = if (synced) Icons.Rounded.Verified else Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = if (synced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (synced) {
+                            "Live Razorpay Synced: ${rzp.capturedCount} Paid • ₹${rzp.capturedRevenueInr}"
+                        } else {
+                            "Razorpay Live Sync Pending"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (synced) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Text(
+                        text = if (synced) {
+                            "₹10 Trial: ${rzp.capturedTrialCount} • ₹100 Monthly: ${rzp.capturedMonthlyCount} • Tap for IDs"
+                        } else {
+                            "${rzp.syncError.ifBlank { "Deploy latest payment-backend" }} • Tap for details"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (synced) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = "Open Razorpay payments")
+            }
+        }
+    }
+
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            KpiCard("Total Users", s.totalUsers.toString(), "Signed in / paid", Modifier.weight(1f))
-            KpiCard("Active Paid", s.activePaidTotal.toString(), "Trial + Monthly", Modifier.weight(1f))
+            KpiCard(
+                title = "Total Users",
+                value = s.totalUsers.toString(),
+                subtitle = "Tap for all profiles",
+                modifier = Modifier.weight(1f).testTag("kpi_total_users"),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "All Users (${allUsers.size})",
+                            subtitle = "Signed-in students + website visitors",
+                            users = allUsers,
+                        ),
+                    )
+                },
+            )
+            KpiCard(
+                title = "Active Paid (Real)",
+                value = s.activePaidTotal.toString(),
+                subtitle = "Verified on Razorpay",
+                modifier = Modifier.weight(1f).testTag("kpi_active_paid"),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Verified Paid Users (${verifiedActiveUsers.size})",
+                            subtitle = "Matched directly with Razorpay payments",
+                            users = verifiedActiveUsers,
+                        ),
+                    )
+                },
+            )
         }
     }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            KpiCard("₹10 Trial Active", s.trialActiveCount.toString(), "10-day window", Modifier.weight(1f))
-            KpiCard("Expired / Left", s.trialExpiredChurnedCount.toString(), "Did not renew", Modifier.weight(1f))
+            KpiCard(
+                title = "₹10 Trial (Real)",
+                value = s.trialActiveCount.toString(),
+                subtitle = "Razorpay verified",
+                modifier = Modifier.weight(1f).testTag("kpi_trial_active"),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "₹10 Trial — Razorpay Verified (${verifiedTrialUsers.size})",
+                            subtitle = "Only real ₹10 payments are counted here",
+                            users = verifiedTrialUsers,
+                        ),
+                    )
+                },
+            )
+            KpiCard(
+                title = "Manual / Free",
+                value = s.manualGrantActiveCount.toString(),
+                subtitle = "₹0 on Razorpay",
+                highlightError = s.manualGrantActiveCount > 0,
+                modifier = Modifier.weight(1f).testTag("kpi_manual_grants"),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Manual / Unverified Access (${manualGrantUsers.size})",
+                            subtitle = "Active in app but NOT matched to a Razorpay payment",
+                            users = manualGrantUsers,
+                            emptyMessage = "Zero manual/unverified grants — 100% matched with Razorpay!",
+                        ),
+                    )
+                },
+            )
         }
     }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            KpiCard("₹100 Monthly", s.monthlyPaidCount.toString(), "Upgraded paid", Modifier.weight(1f))
-            KpiCard("Est. Revenue", "₹${s.estimatedRevenueInr}", "Based on plans", Modifier.weight(1f))
+            KpiCard(
+                title = "₹100 Monthly",
+                value = s.monthlyPaidCount.toString(),
+                subtitle = "Razorpay verified",
+                modifier = Modifier.weight(1f).testTag("kpi_monthly_paid"),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "₹100 Monthly — Verified (${verifiedMonthlyUsers.size})",
+                            subtitle = "Upgraded monthly students",
+                            users = verifiedMonthlyUsers,
+                        ),
+                    )
+                },
+            )
+            KpiCard(
+                title = "Expired / Left",
+                value = s.trialExpiredChurnedCount.toString(),
+                subtitle = "Tap to follow up",
+                modifier = Modifier.weight(1f).testTag("kpi_expired"),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Expired / Left (${expiredUsers.size})",
+                            subtitle = "Trial ended — recharge due",
+                            users = expiredUsers,
+                        ),
+                    )
+                },
+            )
         }
     }
     item {
-        UnpaidFunnelCard(summary = summary)
+        KpiCard(
+            title = if (rzp.synced) "Real Razorpay Revenue" else "Verified Revenue (KV)",
+            value = "₹${s.realRevenueInr}",
+            subtitle = if (rzp.synced) {
+                "Exact sum of ${rzp.capturedCount} captured payment(s) • Tap to see all IDs"
+            } else {
+                "Verified webhook payments only • Tap to inspect"
+            },
+            modifier = Modifier.fillMaxWidth().testTag("kpi_real_revenue"),
+            onClick = {
+                onOpenDrillDown(
+                    AdminDrillDownTarget.RazorpayPaymentsList(
+                        title = "Real Razorpay Payments",
+                        subtitle = if (rzp.synced) {
+                            "Exact live match: ${rzp.capturedCount} captured • ₹${rzp.capturedRevenueInr}"
+                        } else {
+                            "Razorpay API offline — ${rzp.syncError}"
+                        },
+                        payments = summary.razorpayPayments,
+                        synced = rzp.synced,
+                        syncError = rzp.syncError,
+                    ),
+                )
+            },
+        )
+    }
+    item {
+        UnpaidFunnelCard(
+            summary = summary,
+            onOpenDrillDown = onOpenDrillDown,
+        )
     }
     item {
         Surface(
@@ -351,9 +616,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Ad Traffic Sources (Real User Attribution)",
+                    text = "Ad Traffic Sources (Tap any row for names & IDs)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -370,10 +635,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
                 ordered.forEach { (key, label) ->
                     val count = summary.trafficSources[key] ?: 0
                     val fraction = count.toFloat() / total.toFloat()
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = count > 0) {
+                                val matching = allUsers.filter { u ->
+                                    val src = u.source.lowercase().ifBlank { "unknown" }
+                                    src == key
+                                }
+                                onOpenDrillDown(
+                                    AdminDrillDownTarget.UsersList(
+                                        title = "$label ($count)",
+                                        subtitle = "Users attributed to $label",
+                                        users = matching,
+                                    ),
+                                )
+                            }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             Text("$count", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            if (count > 0) {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = "View $label users",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -407,14 +699,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     isMutating: Boolean,
-    onManageUser: (String, String) -> Unit,
+    onManageUser: (String, String, Int?, String?) -> Unit,
+    onRequestUnpause: (UnpauseRequest) -> Unit,
+    onInspectUser: (AdminUserEntry) -> Unit,
 ) {
     item {
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            label = { Text("Search email, name, or pay_...") },
+            label = { Text("Search email, phone, name, or pay_...") },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -434,11 +728,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
     }
     val q = searchQuery.trim().lowercase()
     val filtered = users.filter { u ->
-        val matchesFilter = selectedFilter == "ALL" || u.status == selectedFilter
+        val matchesFilter = when (selectedFilter) {
+            "ALL" -> true
+            "VERIFIED_PAID" -> u.isVerifiedRazorpayPayment && (u.status == "TRIAL_ACTIVE" || u.status == "MONTHLY_ACTIVE")
+            "MANUAL_GRANT" -> u.isManualGrant
+            "HAS_PHONE" -> u.phone.isNotBlank()
+            else -> u.status == selectedFilter
+        }
         val matchesQuery = q.isEmpty() ||
             u.email.lowercase().contains(q) ||
+            u.phone.lowercase().contains(q) ||
             u.displayName.lowercase().contains(q) ||
             u.paymentId.lowercase().contains(q) ||
+            u.verificationLabel.lowercase().contains(q) ||
             u.platform.lowercase().contains(q) ||
             u.lastScreen.lowercase().contains(q) ||
             u.lastAction.lowercase().contains(q) ||
@@ -456,7 +758,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
         }
     } else {
         items(filtered, key = { it.email }) { user ->
-            UserAdminCard(user = user, isMutating = isMutating, onManageUser = onManageUser)
+            UserAdminCard(
+                user = user,
+                isMutating = isMutating,
+                onManageUser = onManageUser,
+                onRequestUnpause = onRequestUnpause,
+                onInspectUser = onInspectUser,
+            )
         }
     }
 }
@@ -516,7 +824,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
     manualEmail: String,
     onEmailChange: (String) -> Unit,
     isMutating: Boolean,
-    onManageUser: (String, String) -> Unit,
+    onManageUser: (String, String, Int?, String?) -> Unit,
+    onRequestUnpauseEmail: (String) -> Unit,
     onRunSelfTest: () -> Unit,
     onSendTestAlert: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -554,31 +863,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
-                        onClick = { onManageUser(manualEmail, "grant_trial") },
+                        onClick = { onManageUser(manualEmail, "grant_trial", 10, "trial") },
                         enabled = !isMutating && manualEmail.contains("@"),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("+10d Trial") }
                     Button(
-                        onClick = { onManageUser(manualEmail, "grant_monthly") },
+                        onClick = { onManageUser(manualEmail, "grant_monthly", 31, "monthly") },
                         enabled = !isMutating && manualEmail.contains("@"),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("+31d ₹100") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { onManageUser(manualEmail, "revoke") },
+                        onClick = { onManageUser(manualEmail, "revoke", null, null) },
                         enabled = !isMutating && manualEmail.contains("@"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("Pause User") }
                     Button(
-                        onClick = { onManageUser(manualEmail, "unpause") },
+                        onClick = { onRequestUnpauseEmail(manualEmail) },
                         enabled = !isMutating && manualEmail.contains("@"),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("admin_manual_unpause_button"),
-                    ) { Text("Unpause") }
+                    ) { Text("Unpause...") }
                 }
             }
         }
@@ -626,17 +935,59 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
 }
 
 @Composable
-private fun KpiCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
+private fun KpiCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    highlightError: Boolean = false,
+    onClick: () -> Unit = {},
+) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (highlightError) {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            1.dp,
+            if (highlightError) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        onClick = onClick,
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (highlightError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Open $title details",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (highlightError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (highlightError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -663,8 +1014,12 @@ private fun SelfTestCard(state: AdminUiState, onRunSelfTest: () -> Unit) {
 }
 
 @Composable
-private fun UnpaidFunnelCard(summary: AdminSummary) {
+private fun UnpaidFunnelCard(
+    summary: AdminSummary,
+    onOpenDrillDown: (AdminDrillDownTarget) -> Unit,
+) {
     val f = summary.funnelStats
+    val allUsers = summary.users
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -673,32 +1028,140 @@ private fun UnpaidFunnelCard(summary: AdminSummary) {
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Live Unpaid Funnel (App vs Website)",
+                text = "Live Unpaid Funnel (Tap any box for details)",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FunnelMiniStat("App", f.appUsers.toString(), Modifier.weight(1f))
-                FunnelMiniStat("Website", f.webVisitors.toString(), Modifier.weight(1f))
-                FunnelMiniStat("App+Web", f.bothPlatforms.toString(), Modifier.weight(1f))
+                FunnelMiniStat("App", f.appUsers.toString(), Modifier.weight(1f)) {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "App Users (${f.appUsers})",
+                            subtitle = "Users active inside Android App",
+                            users = allUsers.filter { it.platform == "APP" },
+                        ),
+                    )
+                }
+                FunnelMiniStat("Website", f.webVisitors.toString(), Modifier.weight(1f)) {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Website Visitors (${f.webVisitors})",
+                            subtitle = "Visitors browsing website",
+                            users = allUsers.filter { it.platform == "WEB" },
+                        ),
+                    )
+                }
+                FunnelMiniStat("App+Web", f.bothPlatforms.toString(), Modifier.weight(1f)) {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "App + Website Users (${f.bothPlatforms})",
+                            subtitle = "Active on both Android & Web",
+                            users = allUsers.filter { it.platform == "APP+WEB" },
+                        ),
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FunnelMiniStat("Checkout Left", f.openedCheckoutUnpaid.toString(), Modifier.weight(1f))
-                FunnelMiniStat("Pricing Views", f.viewedPaywallUnpaid.toString(), Modifier.weight(1f))
-                FunnelMiniStat("Paused", f.pausedUsers.toString(), Modifier.weight(1f))
+                FunnelMiniStat("Checkout Left", f.openedCheckoutUnpaid.toString(), Modifier.weight(1f)) {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Checkout Left (${f.openedCheckoutUnpaid})",
+                            subtitle = "Opened Razorpay checkout but did not complete",
+                            users = allUsers.filter {
+                                it.status != "MONTHLY_ACTIVE" && it.status != "TRIAL_ACTIVE" && it.checkoutAttempts > 0
+                            },
+                        ),
+                    )
+                }
+                FunnelMiniStat("Pricing Views", f.viewedPaywallUnpaid.toString(), Modifier.weight(1f)) {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Pricing Views (${f.viewedPaywallUnpaid})",
+                            subtitle = "Viewed paywall / pricing without paying",
+                            users = allUsers.filter {
+                                it.status != "MONTHLY_ACTIVE" && it.status != "TRIAL_ACTIVE" && it.paywallViews > 0
+                            },
+                        ),
+                    )
+                }
+                FunnelMiniStat("Paused", f.pausedUsers.toString(), Modifier.weight(1f)) {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Paused Users (${f.pausedUsers})",
+                            subtitle = "Tap Unpause to restore with custom days",
+                            users = allUsers.filter { it.status == "REVOKED" },
+                        ),
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                onClick = {
+                    onOpenDrillDown(
+                        AdminDrillDownTarget.UsersList(
+                            title = "Callback Phones (${f.contactsCollected})",
+                            subtitle = "Students & visitors who shared their phone number",
+                            users = allUsers.filter { it.phone.isNotBlank() },
+                        ),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().testTag("funnel_callback_phones_row"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Call,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Callback Phones Collected",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = f.contactsCollected.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Open phone list", modifier = Modifier.size(18.dp))
+                }
             }
             if (f.topUnpaidReasons.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Why Users Haven't Paid (Real Signals)",
+                    text = "Why Users Haven't Paid (Tap for names)",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 val maxReason = f.topUnpaidReasons.values.maxOrNull()?.coerceAtLeast(1) ?: 1
                 f.topUnpaidReasons.entries.forEach { (reason, count) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                onOpenDrillDown(
+                                    AdminDrillDownTarget.UsersList(
+                                        title = reason,
+                                        subtitle = "$count unpaid user(s)",
+                                        users = allUsers.filter { it.unpaidReason == reason },
+                                    ),
+                                )
+                            }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = reason,
                                 style = MaterialTheme.typography.bodySmall,
@@ -711,6 +1174,7 @@ private fun UnpaidFunnelCard(summary: AdminSummary) {
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                             )
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "View users", modifier = Modifier.size(16.dp))
                         }
                         Box(
                             modifier = Modifier
@@ -741,18 +1205,30 @@ private fun UnpaidFunnelCard(summary: AdminSummary) {
 }
 
 @Composable
-private fun FunnelMiniStat(label: String, value: String, modifier: Modifier = Modifier) {
+private fun FunnelMiniStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {},
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        onClick = onClick,
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -761,19 +1237,24 @@ private fun FunnelMiniStat(label: String, value: String, modifier: Modifier = Mo
 private fun UserAdminCard(
     user: AdminUserEntry,
     isMutating: Boolean,
-    onManageUser: (String, String) -> Unit,
+    onManageUser: (String, String, Int?, String?) -> Unit,
+    onRequestUnpause: (UnpauseRequest) -> Unit,
+    onInspectUser: (AdminUserEntry) -> Unit,
 ) {
-    val statusColor = when (user.status) {
-        "MONTHLY_ACTIVE" -> MaterialTheme.colorScheme.primary
-        "TRIAL_ACTIVE" -> MaterialTheme.colorScheme.tertiary
-        "TRIAL_EXPIRED", "REVOKED" -> MaterialTheme.colorScheme.error
+    val context = LocalContext.current
+    val statusColor = when {
+        user.isManualGrant && (user.status == "TRIAL_ACTIVE" || user.status == "MONTHLY_ACTIVE") -> MaterialTheme.colorScheme.error
+        user.status == "MONTHLY_ACTIVE" -> MaterialTheme.colorScheme.primary
+        user.status == "TRIAL_ACTIVE" -> MaterialTheme.colorScheme.tertiary
+        user.status == "TRIAL_EXPIRED" || user.status == "REVOKED" -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val statusLabel = when (user.status) {
-        "MONTHLY_ACTIVE" -> "₹100 MONTHLY"
-        "TRIAL_ACTIVE" -> "₹10 TRIAL"
-        "TRIAL_EXPIRED" -> "EXPIRED / LEFT"
-        "REVOKED" -> "PAUSED"
+    val statusLabel = when {
+        user.isManualGrant && (user.status == "TRIAL_ACTIVE" || user.status == "MONTHLY_ACTIVE") -> "MANUAL GRANT"
+        user.status == "MONTHLY_ACTIVE" -> "₹100 MONTHLY"
+        user.status == "TRIAL_ACTIVE" -> "₹10 TRIAL"
+        user.status == "TRIAL_EXPIRED" -> "EXPIRED / LEFT"
+        user.status == "REVOKED" -> "PAUSED"
         else -> if (user.isAnonymousVisitor) "VISITOR" else "UNPAID"
     }
     val platformColor = when (user.platform) {
@@ -785,6 +1266,7 @@ private fun UserAdminCard(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        onClick = { onInspectUser(user) },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -861,46 +1343,141 @@ private fun UserAdminCard(
             }
 
             Text(
-                text = "Source: ${user.source} • Seen: ${formatAdminTime(user.lastSeenMs)}" +
+                text = "Verification: ${user.verificationLabel}" +
+                    (if (user.isVerifiedRazorpayPayment) " (₹${user.amountPaidInr})" else "") +
+                    " • Source: ${user.source} • Seen: ${formatAdminTime(user.lastSeenMs)}" +
                     (if (user.appVersion.isNotBlank()) " • v${user.appVersion}" else "") +
-                    (if (user.paymentId.isNotBlank()) "\nPayment: ${user.paymentId}" else ""),
+                    (if (user.paymentId.isNotBlank()) "\nPayment ID: ${user.paymentId}" else "") +
+                    (if (user.expiresAtMs > 0L) "\nExpires: ${formatAdminTime(user.expiresAtMs)}" else ""),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (user.isManualGrant) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            if (user.phone.isNotBlank()) {
+                val safePhone = user.phone.filter { it.isDigit() }.takeLast(10)
+                val greetingName = user.displayName.takeIf { it.isNotBlank() && !it.startsWith("Visitor", ignoreCase = true) } ?: "ji"
+                val waMessage = "Namaste $greetingName, main Prof. NEET team se baat kar raha hoon. Kya aapko ₹10 trial ya app use karne me koi help chahiye?"
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "+91 $safePhone",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (user.phoneCapturedAtMs > 0L) {
+                                Text(
+                                    text = formatAdminTime(user.phoneCapturedAtMs),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:+91$safePhone")),
+                                        )
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_user_call_button"),
+                            ) {
+                                Icon(Icons.Rounded.Call, contentDescription = "Call student", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Call", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val encoded = Uri.encode(waMessage)
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/91$safePhone?text=$encoded")),
+                                        )
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_user_whatsapp_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = "WhatsApp student", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("WhatsApp", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
 
             if (!user.isAnonymousVisitor) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { onManageUser(user.email, "grant_trial") },
+                        onClick = { onManageUser(user.email, "grant_trial", 10, "trial") },
                         enabled = !isMutating,
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("+10d", style = MaterialTheme.typography.labelMedium) }
                     OutlinedButton(
-                        onClick = { onManageUser(user.email, "grant_monthly") },
+                        onClick = { onManageUser(user.email, "grant_monthly", 31, "monthly") },
                         enabled = !isMutating,
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("+31d ₹100", style = MaterialTheme.typography.labelMedium) }
                     if (user.status == "REVOKED") {
                         Button(
-                            onClick = { onManageUser(user.email, "unpause") },
+                            onClick = {
+                                onRequestUnpause(
+                                    UnpauseRequest(
+                                        email = user.email,
+                                        displayName = user.displayName,
+                                        pausedRemainingDays = user.pausedRemainingDays,
+                                    ),
+                                )
+                            },
                             enabled = !isMutating,
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier
-                                .weight(1.1f)
+                                .weight(1.2f)
                                 .heightIn(min = 48.dp)
                                 .testTag("admin_user_unpause_button"),
                         ) {
                             Text(
-                                text = if (user.pausedRemainingDays > 0) "Unpause (${user.pausedRemainingDays}d)" else "Unpause",
+                                text = "Unpause...",
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                             )
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { onManageUser(user.email, "revoke") },
+                            onClick = { onManageUser(user.email, "revoke", null, null) },
                             enabled = !isMutating,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             contentPadding = PaddingValues(horizontal = 8.dp),

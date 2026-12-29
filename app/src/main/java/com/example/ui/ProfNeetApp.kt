@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -86,6 +87,7 @@ import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
 import com.example.ui.components.AdminDashboardScreen
 import com.example.ui.components.AppCheckFixSheet
+import com.example.ui.components.ContactPhonePromptDialog
 import com.example.ui.components.FormulaVaultSheet
 import com.example.ui.components.GoogleLoginGate
 import com.example.ui.components.GuidedTourOverlay
@@ -240,6 +242,10 @@ fun ProfNeetApp() {
     var showSourcePrompt by remember(context) {
         mutableStateOf(AdminMonitor.shouldShowSourcePrompt(context))
     }
+    var showPhonePrompt by remember(context) {
+        mutableStateOf(AdminMonitor.shouldShowPhonePrompt(context))
+    }
+    var showManualPhoneDialog by remember { mutableStateOf(false) }
     var showPaywallTour by remember(context) {
         mutableStateOf(GuidedTourPrefs.shouldShowPaywallTour(context))
     }
@@ -447,7 +453,7 @@ fun ProfNeetApp() {
                 },
             )
             GuidedTourOverlay(
-                visible = showPaywallTour,
+                visible = showPaywallTour && !showPhonePrompt,
                 steps = PaywallTourSteps,
                 activeLanguage = activeLanguage,
                 onStepChanged = { idx, step ->
@@ -467,6 +473,32 @@ fun ProfNeetApp() {
                     GuidedTourPrefs.markPaywallTourSeen(context)
                 },
             )
+            if (showPhonePrompt && !isAdminCandidate) {
+                ContactPhonePromptDialog(
+                    activeLanguage = activeLanguage,
+                    initialPhone = AdminMonitor.getSavedPhone(context),
+                    initialName = googleAuthState.displayName,
+                    onSubmit = { phone, name ->
+                        showPhonePrompt = false
+                        AdminMonitor.savePhoneAndSync(
+                            context = context,
+                            email = googleAuthState.email,
+                            phoneDigits = phone,
+                            studentName = name,
+                        )
+                    },
+                    onSkip = {
+                        showPhonePrompt = false
+                        AdminMonitor.dismissPhonePrompt(context)
+                        AdminMonitor.reportActivity(
+                            context = context,
+                            email = googleAuthState.email,
+                            screen = "App Popup",
+                            action = "Skipped callback phone popup",
+                        )
+                    },
+                )
+            }
         }
         if (showPrivacySheet) {
             PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
@@ -761,7 +793,7 @@ fun ProfNeetApp() {
         }
 
         GuidedTourOverlay(
-            visible = showMainTour,
+            visible = showMainTour && !showPhonePrompt && !showManualPhoneDialog,
             steps = MainAppTourSteps,
             activeLanguage = activeLanguage,
             onStepChanged = { idx, step ->
@@ -779,6 +811,42 @@ fun ProfNeetApp() {
             onSkip = {
                 showMainTour = false
                 GuidedTourPrefs.markMainTourSeen(context)
+            },
+        )
+    }
+
+    if ((showPhonePrompt && !isAdminCandidate) || showManualPhoneDialog) {
+        ContactPhonePromptDialog(
+            activeLanguage = activeLanguage,
+            initialPhone = AdminMonitor.getSavedPhone(context),
+            initialName = googleAuthState.displayName.ifBlank { profile?.displayName.orEmpty() },
+            onSubmit = { phone, name ->
+                showPhonePrompt = false
+                showManualPhoneDialog = false
+                AdminMonitor.savePhoneAndSync(
+                    context = context,
+                    email = googleAuthState.email,
+                    phoneDigits = phone,
+                    studentName = name,
+                )
+                vm.showMessage(
+                    if (activeLanguage == TeachingLanguage.HINDI) {
+                        "धन्यवाद! आपका नंबर सेव हो गया, हमारी टीम जल्द कॉल करेगी।"
+                    } else {
+                        "Thanks! Your callback number is saved. Our team will reach out soon."
+                    },
+                )
+            },
+            onSkip = {
+                showPhonePrompt = false
+                showManualPhoneDialog = false
+                AdminMonitor.dismissPhonePrompt(context)
+                AdminMonitor.reportActivity(
+                    context = context,
+                    email = googleAuthState.email,
+                    screen = "App Popup",
+                    action = "Skipped callback phone popup",
+                )
             },
         )
     }
@@ -1012,6 +1080,28 @@ fun ProfNeetApp() {
                     }
                 }
 
+                val savedPhone = AdminMonitor.getSavedPhone(context)
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
+                        showManualPhoneDialog = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_callback_phone_button"),
+                ) {
+                    Icon(Icons.Rounded.Call, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        if (savedPhone.isBlank()) {
+                            "Add Callback Number"
+                        } else {
+                            "Update Callback Number (+91 $savedPhone)"
+                        },
+                    )
+                }
+
                 OutlinedButton(
                     onClick = {
                         showSettingsSheet = false
@@ -1185,7 +1275,7 @@ fun ProfNeetApp() {
             onUpdateAppConfig = { patch -> AdminMonitor.updateAppConfig(patch) },
             onRunSelfTest = { AdminMonitor.runLiveSelfTest() },
             onSendTestAlert = { AdminMonitor.sendTestAlert() },
-            onManageUser = { id, action -> AdminMonitor.manageUser(id, action) },
+            onManageUser = { id, action, days, planType -> AdminMonitor.manageUser(id, action, days, planType) },
             onResolveAlert = { id, all, clear -> AdminMonitor.resolveAlerts(id, all, clear) },
             onDismiss = { showAdminDashboard = false },
         )

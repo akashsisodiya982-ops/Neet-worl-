@@ -177,12 +177,64 @@ object AdminMonitor {
     private var lastActivityKey: String = ""
     private var lastActivityTimeMs: Long = 0L
 
+    private const val KEY_PHONE_SAVED = "callback_phone_saved"
+    private const val KEY_PHONE_PROMPT_DONE = "callback_phone_prompt_done_v1"
+
+    fun getSavedPhone(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PHONE_SAVED, "")
+            .orEmpty()
+    }
+
+    fun shouldShowPhonePrompt(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_PHONE_SAVED, "").orEmpty()
+        val dismissed = prefs.getBoolean(KEY_PHONE_PROMPT_DONE, false)
+        return saved.isBlank() && !dismissed
+    }
+
+    fun dismissPhonePrompt(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(KEY_PHONE_PROMPT_DONE, true) }
+    }
+
+    fun savePhoneAndSync(
+        context: Context,
+        email: String,
+        phoneDigits: String,
+        studentName: String = "",
+    ) {
+        val cleanDigits = phoneDigits.filter { it.isDigit() }
+            .removePrefix("91")
+            .takeLast(10)
+        if (cleanDigits.length != 10) return
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit {
+                putString(KEY_PHONE_SAVED, cleanDigits)
+                putBoolean(KEY_PHONE_PROMPT_DONE, true)
+            }
+        reportActivity(
+            context = context,
+            email = email,
+            screen = "App Popup",
+            action = "Submitted callback phone",
+            phone = cleanDigits,
+            studentName = studentName,
+            force = true,
+        )
+    }
+
     fun reportActivity(
         context: Context,
         email: String,
         screen: String,
         action: String,
         unpaidReason: String = "",
+        phone: String = "",
+        studentName: String = "",
         force: Boolean = false,
     ) {
         val cleanEmail = email.trim().lowercase()
@@ -220,6 +272,8 @@ object AdminMonitor {
                     put("source", source)
                     put("appVersion", BuildConfig.VERSION_NAME)
                     if (unpaidReason.isNotBlank()) put("unpaidReason", unpaidReason.take(80))
+                    if (phone.isNotBlank()) put("phone", phone.take(15))
+                    if (studentName.isNotBlank()) put("studentName", studentName.take(60))
                 }
                 httpRequest(
                     urlStr = "${backendBaseUrl()}/telemetry/event",
@@ -327,7 +381,12 @@ object AdminMonitor {
         }
     }
 
-    fun manageUser(identifier: String, action: String) {
+    fun manageUser(
+        identifier: String,
+        action: String,
+        days: Int? = null,
+        planType: String? = null,
+    ) {
         val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
         if (!isAdminEmail(currentUser.email)) return
 
@@ -339,6 +398,8 @@ object AdminMonitor {
                 val payload = JSONObject().apply {
                     put("identifier", identifier.trim())
                     put("action", action)
+                    if (days != null && days in 1..365) put("days", days)
+                    if (!planType.isNullOrBlank()) put("planType", planType.trim().lowercase())
                 }
                 val (code, body) = httpRequest(
                     urlStr = "${backendBaseUrl()}/admin/manage-user",
@@ -358,11 +419,18 @@ object AdminMonitor {
                 }
 
                 val label = when (action) {
-                    "grant_trial" -> "Granted 10-day Trial to ${identifier.trim()}"
-                    "grant_monthly" -> "Granted 31-day ₹100 Monthly Plan to ${identifier.trim()}"
+                    "grant_trial" -> {
+                        val d = days ?: 10
+                        "Granted $d-day Trial to ${identifier.trim()}"
+                    }
+                    "grant_monthly" -> {
+                        val d = days ?: 31
+                        "Granted $d-day ₹100 Monthly Plan to ${identifier.trim()}"
+                    }
                     "unpause", "resume" -> {
-                        val days = runCatching { JSONObject(body).optInt("restoredDays", 0) }.getOrDefault(0)
-                        if (days > 0) "Unpaused ${identifier.trim()} ($days day(s) restored)"
+                        val restoredDays = runCatching { JSONObject(body).optInt("restoredDays", 0) }.getOrDefault(0)
+                        val planLabel = runCatching { JSONObject(body).optString("plan") }.getOrDefault("")
+                        if (restoredDays > 0) "Unpaused ${identifier.trim()} → $restoredDays day(s) ($planLabel)"
                         else "Unpaused & reactivated ${identifier.trim()}"
                     }
                     else -> "Access paused for ${identifier.trim()}"
@@ -896,6 +964,8 @@ object AdminMonitor {
 
     private fun parseSummary(json: JSONObject): AdminSummary {
         val statsObj = json.optJSONObject("stats") ?: JSONObject()
+        val rzpObj = json.optJSONObject("razorpaySummary") ?: JSONObject()
+        val rzpArr = json.optJSONArray("razorpayPayments")
         val funnelObj = json.optJSONObject("funnelStats") ?: JSONObject()
         val reasonsObj = funnelObj.optJSONObject("topUnpaidReasons") ?: JSONObject()
         val healthObj = json.optJSONObject("health") ?: JSONObject()
@@ -942,6 +1012,31 @@ object AdminMonitor {
             }
         }
 
+        val razorpayPayments = buildList {
+            if (rzpArr != null) {
+                for (i in 0 until rzpArr.length()) {
+                    val o = rzpArr.optJSONObject(i) ?: continue
+                    add(
+                        RazorpayPaymentEntry(
+                            paymentId = o.optString("paymentId"),
+                            amountInr = o.optInt("amountInr", 0),
+                            netAmountInr = o.optInt("netAmountInr", o.optInt("amountInr", 0)),
+                            refundedInr = o.optInt("refundedInr", 0),
+                            isRefunded = o.optBoolean("isRefunded", false),
+                            planLabel = o.optString("planLabel"),
+                            status = o.optString("status", "captured"),
+                            method = o.optString("method"),
+                            email = o.optString("email"),
+                            phone = o.optString("phone"),
+                            createdAtMs = o.optLong("createdAtMs", 0L),
+                            matchedUserEmail = o.optString("matchedUserEmail"),
+                            matchedUserName = o.optString("matchedUserName"),
+                        )
+                    )
+                }
+            }
+        }
+
         val users = buildList {
             if (usersArr != null) {
                 for (i in 0 until usersArr.length()) {
@@ -955,13 +1050,22 @@ object AdminMonitor {
                             status = o.optString("status", "NO_PAYMENT"),
                             plan = o.optString("plan", "Not Paid"),
                             expiresAtMs = o.optLong("expiresAtMs", 0L),
+                            firstSeenMs = o.optLong("firstSeenMs", 0L),
                             lastSeenMs = o.optLong("lastSeenMs", 0L),
                             paymentId = o.optString("paymentId"),
+                            subSource = o.optString("subSource"),
+                            originalPaymentSource = o.optString("originalPaymentSource"),
+                            amountPaidInr = o.optInt("amountPaidInr", 0),
+                            isVerifiedRazorpayPayment = o.optBoolean("isVerifiedRazorpayPayment", false),
+                            isManualGrant = o.optBoolean("isManualGrant", false),
+                            verificationLabel = o.optString("verificationLabel", "UNPAID"),
                             platform = o.optString("platform", "APP"),
                             lastScreen = o.optString("lastScreen"),
                             lastAction = o.optString("lastAction"),
                             unpaidReason = o.optString("unpaidReason"),
                             unpaidFeedback = o.optString("unpaidFeedback"),
+                            phone = o.optString("phone"),
+                            phoneCapturedAtMs = o.optLong("phoneCapturedAtMs", 0L),
                             checkoutAttempts = o.optInt("checkoutAttempts", 0),
                             paywallViews = o.optInt("paywallViews", 0),
                             isAnonymousVisitor = o.optBoolean("isAnonymousVisitor", false),
@@ -973,6 +1077,7 @@ object AdminMonitor {
             }
         }
 
+        val realRev = statsObj.optInt("realRevenueInr", statsObj.optInt("estimatedRevenueInr", 0))
         return AdminSummary(
             generatedAtMs = json.optLong("generatedAtMs", 0L),
             stats = AdminStats(
@@ -981,10 +1086,23 @@ object AdminMonitor {
                 trialActiveCount = statsObj.optInt("trialActiveCount", 0),
                 trialExpiredChurnedCount = statsObj.optInt("trialExpiredChurnedCount", 0),
                 monthlyPaidCount = statsObj.optInt("monthlyPaidCount", 0),
+                manualGrantActiveCount = statsObj.optInt("manualGrantActiveCount", 0),
                 neverPaidCount = statsObj.optInt("neverPaidCount", 0),
                 revokedCount = statsObj.optInt("revokedCount", 0),
-                estimatedRevenueInr = statsObj.optInt("estimatedRevenueInr", 0),
+                estimatedRevenueInr = realRev,
+                realRevenueInr = realRev,
             ),
+            razorpaySummary = RazorpaySummary(
+                synced = rzpObj.optBoolean("synced", false),
+                syncError = rzpObj.optString("syncError"),
+                capturedCount = rzpObj.optInt("capturedCount", 0),
+                capturedTrialCount = rzpObj.optInt("capturedTrialCount", 0),
+                capturedMonthlyCount = rzpObj.optInt("capturedMonthlyCount", 0),
+                refundedCount = rzpObj.optInt("refundedCount", 0),
+                capturedRevenueInr = rzpObj.optInt("capturedRevenueInr", 0),
+                checkedAtMs = rzpObj.optLong("checkedAtMs", 0L),
+            ),
+            razorpayPayments = razorpayPayments,
             funnelStats = UnpaidFunnelStats(
                 appUsers = funnelObj.optInt("appUsers", 0),
                 webVisitors = funnelObj.optInt("webVisitors", 0),
@@ -992,6 +1110,7 @@ object AdminMonitor {
                 openedCheckoutUnpaid = funnelObj.optInt("openedCheckoutUnpaid", 0),
                 viewedPaywallUnpaid = funnelObj.optInt("viewedPaywallUnpaid", 0),
                 pausedUsers = funnelObj.optInt("pausedUsers", statsObj.optInt("revokedCount", 0)),
+                contactsCollected = funnelObj.optInt("contactsCollected", 0),
                 topUnpaidReasons = topReasonsMap,
             ),
             trafficSources = sourcesMap,

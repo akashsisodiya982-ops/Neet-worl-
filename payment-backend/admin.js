@@ -21,7 +21,9 @@ const VISITOR_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MAX_VISITORS_LISTED = 80;
 const TRIAL_DURATION_MS = 10 * 24 * 60 * 60 * 1000;
 const MONTHLY_DURATION_MS = 31 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PAYMENT_ID_RE = /^pay_[A-Za-z0-9]{6,32}$/;
 const VISITOR_ID_RE = /^[A-Za-z0-9_-]{6,48}$/;
 const VALID_SOURCES = new Set([
   "instagram",
@@ -166,6 +168,8 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const screen = cleanString(body?.screen, 60);
   const action = cleanString(body?.action, 100);
   const unpaidReason = cleanString(body?.unpaidReason, 80);
+  const studentName = cleanString(body?.studentName, 60);
+  const normalizedPhone = normalizeIndianPhone(body?.phone);
   const rawSource = String(body?.source || "").trim().toLowerCase();
   const source = VALID_SOURCES.has(rawSource) ? rawSource : platform === "WEB" ? "website" : "";
   const appVersion = cleanString(body?.appVersion, 24);
@@ -191,10 +195,15 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
       ? existing.source
       : source || existing?.source || "unknown";
 
+  const finalDisplayName =
+    studentName ||
+    existing?.displayName ||
+    (email ? "" : `Website Visitor #${visitorId.slice(-4).toUpperCase()}`);
+
   const record = {
     ...(existing || {}),
     ...(email ? { email } : { visitorId, isAnonymousVisitor: true }),
-    displayName: existing?.displayName || (email ? "" : `Website Visitor #${visitorId.slice(-4).toUpperCase()}`),
+    displayName: finalDisplayName,
     source: finalSource,
     appVersion: appVersion || existing?.appVersion || "",
     platforms: mergePlatforms(existing?.platforms, platform),
@@ -202,6 +211,8 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     lastScreen: screen || existing?.lastScreen || "",
     lastAction: action || existing?.lastAction || "",
     unpaidFeedback: unpaidReason || existing?.unpaidFeedback || "",
+    phone: normalizedPhone || existing?.phone || "",
+    phoneCapturedAtMs: normalizedPhone ? now : Number(existing?.phoneCapturedAtMs || 0),
     paywallViews: Number(existing?.paywallViews || 0) + (isPaywallView ? 1 : 0),
     checkoutAttempts: Number(existing?.checkoutAttempts || 0) + (isCheckoutAttempt ? 1 : 0),
     firstSeenMs,
@@ -212,7 +223,10 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     expirationTtl: email ? USER_TTL_SECONDS : VISITOR_TTL_SECONDS,
   });
 
-  return jsonResponse({ ok: true, platform, keyType: email ? "user" : "visitor" }, 200);
+  return jsonResponse(
+    { ok: true, platform, keyType: email ? "user" : "visitor", phoneSaved: Boolean(normalizedPhone) },
+    200
+  );
 }
 
 async function handleReportIssue(request, env, ctx, jsonResponse, readBodyLimited) {
@@ -329,12 +343,25 @@ async function handleAdminSummary(env, jsonResponse) {
   }
 
   const now = Date.now();
-  const [userKeys, emailKeys, visitorKeys, rawAlerts] = await Promise.all([
+  const [userKeys, emailKeys, visitorKeys, rawAlerts, rzpLive] = await Promise.all([
     listAllKeys(env.SUBSCRIPTIONS, "user:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "email:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "visitor:", MAX_VISITORS_LISTED),
     env.SUBSCRIPTIONS.get(ALERTS_KV_KEY, "json"),
+    fetchRazorpayPayments(env),
   ]);
+
+  const rzpByPaymentId = new Map();
+  const rzpByEmail = new Map();
+  for (const p of rzpLive.payments) {
+    if (p.paymentId) rzpByPaymentId.set(p.paymentId, p);
+    if (p.email) {
+      const prev = rzpByEmail.get(p.email);
+      if (!prev || (!p.isRefunded && prev.isRefunded) || (p.createdAtMs > prev.createdAtMs && p.isRefunded === prev.isRefunded)) {
+        rzpByEmail.set(p.email, p);
+      }
+    }
+  }
 
   const userMap = new Map();
 
@@ -367,16 +394,24 @@ async function handleAdminSummary(env, jsonResponse) {
       lastScreen: d.lastScreen || "",
       lastAction: d.lastAction || "",
       unpaidFeedback: d.unpaidFeedback || "",
+      phone: d.phone || "",
+      phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       paywallViews: Number(d.paywallViews || 0),
       checkoutAttempts: Number(d.checkoutAttempts || 0),
       isAnonymousVisitor: false,
       subSource: "",
+      originalPaymentSource: "",
+      amountPaidInr: 0,
+      isVerifiedRazorpayPayment: false,
+      isManualGrant: false,
+      verificationLabel: "UNPAID",
       pausedRemainingMs: 0,
       pausedPrevExpiresAtMs: 0,
+      pausedPrevPlan: "",
     });
   }
 
-  // Merge subscription records (email:*) so even users who haven't opened v1.4 appear!
+  // Merge subscription records (email:*) and reconcile against real Razorpay payments
   const subRecords = await Promise.all(
     emailKeys.map(async (k) => {
       const data = await env.SUBSCRIPTIONS.get(k.name, "json");
@@ -411,12 +446,20 @@ async function handleAdminSummary(env, jsonResponse) {
       lastScreen: "",
       lastAction: "",
       unpaidFeedback: "",
+      phone: "",
+      phoneCapturedAtMs: 0,
       paywallViews: 0,
       checkoutAttempts: 0,
       isAnonymousVisitor: false,
       subSource: "",
+      originalPaymentSource: "",
+      amountPaidInr: 0,
+      isVerifiedRazorpayPayment: false,
+      isManualGrant: false,
+      verificationLabel: "UNPAID",
       pausedRemainingMs: 0,
       pausedPrevExpiresAtMs: 0,
+      pausedPrevPlan: "",
     };
 
     const updatedAtMs = Number(sub.updatedAtMs || 0);
@@ -426,8 +469,65 @@ async function handleAdminSummary(env, jsonResponse) {
     existing.paymentId = typeof sub.paymentId === "string" ? sub.paymentId : existing.paymentId;
     existing.plan = planStr || existing.plan;
     existing.subSource = String(sub.source || "");
+    existing.originalPaymentSource = String(sub.originalPaymentSource || sub.source || "");
     existing.pausedRemainingMs = Number(sub.pausedRemainingMs || 0);
     existing.pausedPrevExpiresAtMs = Number(sub.pausedPrevExpiresAtMs || 0);
+    existing.pausedPrevPlan = String(sub.pausedPrevPlan || "");
+
+    // Reconcile against live Razorpay API first, then fall back strictly to verified KV payment provenance
+    const matchedRzp =
+      (existing.paymentId && rzpByPaymentId.get(existing.paymentId)) ||
+      rzpByEmail.get(item.email) ||
+      null;
+
+    if (matchedRzp) {
+      matchedRzp.matchedUserEmail = item.email;
+      matchedRzp.matchedUserName = existing.displayName || item.email;
+      if (!existing.paymentId) existing.paymentId = matchedRzp.paymentId;
+      if (!existing.phone && matchedRzp.phone) existing.phone = matchedRzp.phone;
+    }
+
+    const kvAmountInr =
+      Number.isFinite(Number(sub.amountPaise)) && Number(sub.amountPaise) > 0
+        ? Math.round(Number(sub.amountPaise) / 100)
+        : 0;
+    const isAdminGrantSource =
+      existing.subSource.startsWith("admin_grant") ||
+      existing.originalPaymentSource.startsWith("admin_grant");
+    const hasRealKvProvenance =
+      isRealPaymentSource(existing.originalPaymentSource) &&
+      (PAYMENT_ID_RE.test(existing.paymentId || "") || Boolean(sub.subscriptionId));
+
+    if (matchedRzp) {
+      if (matchedRzp.isRefunded) {
+        existing.isVerifiedRazorpayPayment = false;
+        existing.isManualGrant = false;
+        existing.amountPaidInr = 0;
+        existing.verificationLabel = "REFUNDED";
+      } else {
+        existing.isVerifiedRazorpayPayment = true;
+        existing.isManualGrant = false;
+        existing.amountPaidInr = matchedRzp.netAmountInr;
+        existing.verificationLabel = "RAZORPAY VERIFIED";
+      }
+    } else if (!rzpLive.synced && hasRealKvProvenance && !isAdminGrantSource) {
+      // Razorpay API unreachable: trust only genuine webhook/API payment records with valid pay_/sub_ ID
+      existing.isVerifiedRazorpayPayment = true;
+      existing.isManualGrant = false;
+      existing.amountPaidInr = kvAmountInr > 0 ? kvAmountInr : isMonthly ? 100 : 10;
+      existing.verificationLabel = "KV WEBHOOK VERIFIED";
+    } else if (existing.subSource === "refund.processed") {
+      existing.isVerifiedRazorpayPayment = false;
+      existing.isManualGrant = false;
+      existing.amountPaidInr = 0;
+      existing.verificationLabel = "REFUNDED";
+    } else if (isAdminGrantSource || existing.subSource === "admin_unpause" || active || expiresAtMs > 0) {
+      // No matching Razorpay payment found -> honestly mark as Manual / Not on Razorpay!
+      existing.isVerifiedRazorpayPayment = false;
+      existing.isManualGrant = true;
+      existing.amountPaidInr = 0;
+      existing.verificationLabel = rzpLive.synced ? "NOT ON RAZORPAY" : "MANUAL GRANT";
+    }
 
     if (active && isMonthly) {
       existing.status = "MONTHLY_ACTIVE";
@@ -477,12 +577,20 @@ async function handleAdminSummary(env, jsonResponse) {
       lastScreen: d.lastScreen || "Website Home",
       lastAction: d.lastAction || "Browsing website",
       unpaidFeedback: d.unpaidFeedback || "",
+      phone: d.phone || "",
+      phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       paywallViews: Number(d.paywallViews || 0),
       checkoutAttempts: Number(d.checkoutAttempts || 0),
       isAnonymousVisitor: true,
       subSource: "",
+      originalPaymentSource: "",
+      amountPaidInr: 0,
+      isVerifiedRazorpayPayment: false,
+      isManualGrant: false,
+      verificationLabel: "UNPAID",
       pausedRemainingMs: 0,
       pausedPrevExpiresAtMs: 0,
+      pausedPrevPlan: "",
     });
   }
 
@@ -490,16 +598,19 @@ async function handleAdminSummary(env, jsonResponse) {
     (a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0)
   );
 
-  let trialActiveCount = 0;
+  let verifiedTrialActiveCount = 0;
+  let verifiedMonthlyActiveCount = 0;
+  let manualGrantActiveCount = 0;
   let trialExpiredChurnedCount = 0;
-  let monthlyPaidCount = 0;
   let neverPaidCount = 0;
   let revokedCount = 0;
+  let verifiedKvRevenueInr = 0;
   let appUsers = 0;
   let webVisitors = 0;
   let bothPlatforms = 0;
   let openedCheckoutUnpaid = 0;
   let viewedPaywallUnpaid = 0;
+  let contactsCollected = 0;
   const reasonCounts = {};
   const trafficSources = {
     instagram: 0,
@@ -513,17 +624,24 @@ async function handleAdminSummary(env, jsonResponse) {
 
   for (const u of allUsers) {
     u.unpaidReason = deriveUnpaidReason(u, now);
-    u.canUnpause =
-      u.status === "REVOKED" &&
-      (u.pausedRemainingMs > 0 || u.pausedPrevExpiresAtMs > now);
+    if (u.phone) contactsCollected++;
+    u.canUnpause = u.status === "REVOKED";
     u.pausedRemainingDays =
       u.status === "REVOKED" && u.pausedRemainingMs > 0
-        ? Math.max(1, Math.ceil(u.pausedRemainingMs / (24 * 60 * 60 * 1000)))
+        ? Math.max(1, Math.ceil(u.pausedRemainingMs / DAY_MS))
         : 0;
 
-    if (u.status === "MONTHLY_ACTIVE") monthlyPaidCount++;
-    else if (u.status === "TRIAL_ACTIVE") trialActiveCount++;
-    else if (u.status === "TRIAL_EXPIRED") trialExpiredChurnedCount++;
+    if (u.isVerifiedRazorpayPayment && u.amountPaidInr > 0) {
+      verifiedKvRevenueInr += u.amountPaidInr;
+    }
+
+    if (u.status === "MONTHLY_ACTIVE") {
+      if (u.isVerifiedRazorpayPayment) verifiedMonthlyActiveCount++;
+      else manualGrantActiveCount++;
+    } else if (u.status === "TRIAL_ACTIVE") {
+      if (u.isVerifiedRazorpayPayment) verifiedTrialActiveCount++;
+      else manualGrantActiveCount++;
+    } else if (u.status === "TRIAL_EXPIRED") trialExpiredChurnedCount++;
     else if (u.status === "REVOKED") revokedCount++;
     else neverPaidCount++;
 
@@ -560,8 +678,8 @@ async function handleAdminSummary(env, jsonResponse) {
   };
   health.allHealthy = health.kv && health.webhookSecret && health.razorpayApi;
 
-  const estimatedRevenueInr =
-    monthlyPaidCount * 100 + (trialActiveCount + trialExpiredChurnedCount) * 10;
+  const realRevenueInr = rzpLive.synced ? rzpLive.capturedRevenueInr : verifiedKvRevenueInr;
+  const activePaidTotal = verifiedMonthlyActiveCount + verifiedTrialActiveCount;
 
   return jsonResponse(
     {
@@ -569,14 +687,27 @@ async function handleAdminSummary(env, jsonResponse) {
       generatedAtMs: now,
       stats: {
         totalUsers: allUsers.length,
-        activePaidTotal: monthlyPaidCount + trialActiveCount,
-        trialActiveCount,
+        activePaidTotal,
+        trialActiveCount: verifiedTrialActiveCount,
         trialExpiredChurnedCount,
-        monthlyPaidCount,
+        monthlyPaidCount: verifiedMonthlyActiveCount,
+        manualGrantActiveCount,
         neverPaidCount,
         revokedCount,
-        estimatedRevenueInr,
+        estimatedRevenueInr: realRevenueInr,
+        realRevenueInr,
       },
+      razorpaySummary: {
+        synced: rzpLive.synced,
+        syncError: rzpLive.error || "",
+        capturedCount: rzpLive.capturedCount,
+        capturedTrialCount: rzpLive.capturedTrialCount,
+        capturedMonthlyCount: rzpLive.capturedMonthlyCount,
+        refundedCount: rzpLive.refundedCount,
+        capturedRevenueInr: rzpLive.capturedRevenueInr,
+        checkedAtMs: now,
+      },
+      razorpayPayments: rzpLive.payments.slice(0, 100),
       funnelStats: {
         appUsers,
         webVisitors,
@@ -584,6 +715,7 @@ async function handleAdminSummary(env, jsonResponse) {
         openedCheckoutUnpaid,
         viewedPaywallUnpaid,
         pausedUsers: revokedCount,
+        contactsCollected,
         topUnpaidReasons,
       },
       trafficSources,
@@ -598,13 +730,22 @@ async function handleAdminSummary(env, jsonResponse) {
         status: u.status,
         plan: u.plan,
         expiresAtMs: u.expiresAtMs,
+        firstSeenMs: u.firstSeenMs,
         lastSeenMs: u.lastSeenMs,
         paymentId: u.paymentId,
+        subSource: u.subSource,
+        originalPaymentSource: u.originalPaymentSource,
+        amountPaidInr: u.amountPaidInr,
+        isVerifiedRazorpayPayment: u.isVerifiedRazorpayPayment,
+        isManualGrant: u.isManualGrant,
+        verificationLabel: u.verificationLabel,
         platform: u.platform,
         lastScreen: u.lastScreen,
         lastAction: u.lastAction,
         unpaidReason: u.unpaidReason,
         unpaidFeedback: u.unpaidFeedback,
+        phone: u.phone || "",
+        phoneCapturedAtMs: Number(u.phoneCapturedAtMs || 0),
         checkoutAttempts: u.checkoutAttempts,
         paywallViews: u.paywallViews,
         isAnonymousVisitor: u.isAnonymousVisitor,
@@ -643,10 +784,21 @@ async function handleAdminManageUser(
   const primaryKey = `email:${email}`;
   const now = Date.now();
 
+  const customDaysRaw = Number(body?.days);
+  const hasCustomDays = Number.isFinite(customDaysRaw) && customDaysRaw >= 1 && customDaysRaw <= 365;
+  const customDays = hasCustomDays ? Math.round(customDaysRaw) : 0;
+  const requestedPlanType = String(body?.planType || "").trim().toLowerCase();
+
   if (action === "grant_trial" || action === "grant_monthly") {
     const isMonthly = action === "grant_monthly";
-    const expiresAtMs = now + (isMonthly ? MONTHLY_DURATION_MS : TRIAL_DURATION_MS);
+    const durationMs = hasCustomDays
+      ? customDays * DAY_MS
+      : isMonthly
+        ? MONTHLY_DURATION_MS
+        : TRIAL_DURATION_MS;
+    const expiresAtMs = now + durationMs;
     const plan = isMonthly ? "Prof. NEET Pro" : "Prof. NEET Pro (Trial)";
+    const grantSource = isMonthly ? "admin_grant_monthly" : "admin_grant_trial";
     await saveSubscriptionRecord(
       env.SUBSCRIPTIONS,
       [primaryKey],
@@ -655,18 +807,21 @@ async function handleAdminManageUser(
         autoRenew: false,
         plan,
         expiresAtMs,
+        paymentId: "",
+        amountPaise: 0,
+        originalPaymentSource: grantSource,
         pausedRemainingMs: 0,
         pausedPrevExpiresAtMs: 0,
         pausedPrevPlan: "",
         pausedAtMs: 0,
         updatedAtMs: now,
-        source: isMonthly ? "admin_grant_monthly" : "admin_grant_trial",
+        source: grantSource,
         linkedKeys: [primaryKey],
       },
       false
     );
     return jsonResponse(
-      { ok: true, action, email, plan, expiresAtMs },
+      { ok: true, action, email, plan, expiresAtMs, grantedDays: Math.round(durationMs / DAY_MS) },
       200
     );
   }
@@ -683,17 +838,20 @@ async function handleAdminManageUser(
 
   if (action === "unpause" || action === "resume") {
     const existing = await env.SUBSCRIPTIONS.get(primaryKey, "json");
-    if (!existing) {
+    if (!existing && !hasCustomDays) {
       return jsonResponse(
-        { ok: false, error: "No paused plan found for this user. Use +10d Trial or +31d Monthly." },
+        { ok: false, error: "No paused plan found for this user. Select Trial or Monthly days to activate." },
         404
       );
     }
 
-    const pausedRemainingMs = Number(existing.pausedRemainingMs || 0);
-    const pausedPrevExpiresAtMs = Number(existing.pausedPrevExpiresAtMs || 0);
+    const pausedRemainingMs = Number(existing?.pausedRemainingMs || 0);
+    const pausedPrevExpiresAtMs = Number(existing?.pausedPrevExpiresAtMs || 0);
     let restoredExpiresAtMs = 0;
-    if (pausedRemainingMs > 0) {
+
+    if (hasCustomDays) {
+      restoredExpiresAtMs = now + customDays * DAY_MS;
+    } else if (pausedRemainingMs > 0) {
       restoredExpiresAtMs = now + pausedRemainingMs;
     } else if (pausedPrevExpiresAtMs > now) {
       restoredExpiresAtMs = pausedPrevExpiresAtMs;
@@ -701,39 +859,52 @@ async function handleAdminManageUser(
       return jsonResponse(
         {
           ok: false,
-          error: "No remaining days left on paused plan — use +10d Trial or +31d Monthly.",
+          error: "No remaining days left on paused plan — select 10d Trial, 30d Monthly, or custom days.",
         },
         400
       );
     }
 
-    const restoredPlan = existing.pausedPrevPlan || existing.plan || "Prof. NEET Pro (Trial)";
+    const restoredPlan =
+      requestedPlanType === "monthly"
+        ? "Prof. NEET Pro"
+        : requestedPlanType === "trial"
+          ? "Prof. NEET Pro (Trial)"
+          : existing?.pausedPrevPlan || existing?.plan || "Prof. NEET Pro (Trial)";
+
     const keys =
-      Array.isArray(existing.linkedKeys) && existing.linkedKeys.length > 0
+      Array.isArray(existing?.linkedKeys) && existing.linkedKeys.length > 0
         ? existing.linkedKeys
         : [primaryKey];
+
+    const preservedOrigin =
+      existing?.originalPaymentSource ||
+      (isRealPaymentSource(existing?.source) ? existing.source : "") ||
+      (existing ? existing.source : "admin_unpause");
 
     await saveSubscriptionRecord(
       env.SUBSCRIPTIONS,
       keys,
       {
-        ...existing,
+        ...(existing || {}),
         active: true,
         plan: restoredPlan,
         expiresAtMs: restoredExpiresAtMs,
+        originalPaymentSource: preservedOrigin,
         pausedRemainingMs: 0,
         pausedPrevExpiresAtMs: 0,
         pausedPrevPlan: "",
         pausedAtMs: 0,
         message: "",
         updatedAtMs: now,
-        source: "admin_unpause",
+        source: isRealPaymentSource(preservedOrigin) ? preservedOrigin : "admin_unpause",
+        lastAdminAction: "admin_unpause",
         linkedKeys: keys,
       },
       false
     );
 
-    const restoredDays = Math.max(1, Math.ceil((restoredExpiresAtMs - now) / (24 * 60 * 60 * 1000)));
+    const restoredDays = Math.max(1, Math.ceil((restoredExpiresAtMs - now) / DAY_MS));
     return jsonResponse(
       {
         ok: true,
@@ -906,6 +1077,13 @@ function cleanString(raw, maxLen) {
   return raw.replace(/[\r\n\t]+/g, " ").trim().slice(0, maxLen);
 }
 
+function normalizeIndianPhone(raw) {
+  if (typeof raw !== "string") return "";
+  const digits = raw.replace(/[\s\-()]/g, "").replace(/^\+?91/, "").replace(/^0/, "");
+  if (!/^[6-9]\d{9}$/.test(digits)) return "";
+  return digits;
+}
+
 function decodeBase64UrlToBytes(str) {
   const padded = str.replace(/-/g, "+").replace(/_/g, "/");
   const padLen = (4 - (padded.length % 4)) % 4;
@@ -956,4 +1134,110 @@ function deriveUnpaidReason(u, now) {
   return "Exploring app";
 }
 
-export { handleAdminSummary, handleAdminManageUser, deriveUnpaidReason };
+function isRealPaymentSource(source) {
+  const s = String(source || "").toLowerCase();
+  return (
+    s === "payment.captured" ||
+    s === "subscription.activated" ||
+    s === "subscription.charged" ||
+    s === "razorpay_api_payment" ||
+    s === "razorpay_api_subscription"
+  );
+}
+
+async function fetchRazorpayPayments(env) {
+  const empty = {
+    synced: false,
+    error: "",
+    capturedCount: 0,
+    capturedTrialCount: 0,
+    capturedMonthlyCount: 0,
+    refundedCount: 0,
+    capturedRevenueInr: 0,
+    payments: [],
+  };
+  if (!env || !env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+    return { ...empty, error: "Razorpay API keys missing" };
+  }
+
+  try {
+    const auth = btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`);
+    const res = await fetch("https://api.razorpay.com/v1/payments?count=100", {
+      method: "GET",
+      headers: {
+        Authorization: `Basic ${auth}`,
+        Accept: "application/json",
+      },
+    });
+    if (!res.ok) {
+      return { ...empty, error: `Razorpay API HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const items = Array.isArray(data?.items) ? data.items : [];
+
+    let capturedCount = 0;
+    let capturedTrialCount = 0;
+    let capturedMonthlyCount = 0;
+    let refundedCount = 0;
+    let capturedRevenueInr = 0;
+    const payments = [];
+
+    for (const p of items) {
+      if (!p || p.status !== "captured" || p.currency !== "INR") continue;
+      const amountPaise = Number(p.amount || 0);
+      const refundedPaise = Number(p.amount_refunded || 0);
+      if (!Number.isFinite(amountPaise) || amountPaise < 1000) continue;
+
+      const amountInr = Math.round(amountPaise / 100);
+      const refundedInr = Math.round(refundedPaise / 100);
+      const isRefunded = refundedPaise >= amountPaise;
+      const netAmountInr = Math.max(0, amountInr - refundedInr);
+      const isMonthly = amountPaise >= 10000;
+
+      if (isRefunded) {
+        refundedCount++;
+      } else {
+        capturedCount++;
+        capturedRevenueInr += netAmountInr;
+        if (isMonthly) capturedMonthlyCount++;
+        else capturedTrialCount++;
+      }
+
+      payments.push({
+        paymentId: String(p.id || ""),
+        amountInr,
+        netAmountInr,
+        refundedInr,
+        isRefunded,
+        planLabel: isMonthly ? "₹100 Monthly" : "₹10 Trial",
+        status: isRefunded ? "refunded" : "captured",
+        method: String(p.method || ""),
+        email: normalizeEmail(p.email || p?.notes?.email) || "",
+        phone: normalizeIndianPhone(p.contact || p?.notes?.phone) || "",
+        createdAtMs: Number(p.created_at || 0) * 1000,
+        matchedUserEmail: "",
+        matchedUserName: "",
+      });
+    }
+
+    payments.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+
+    return {
+      synced: true,
+      error: "",
+      capturedCount,
+      capturedTrialCount,
+      capturedMonthlyCount,
+      refundedCount,
+      capturedRevenueInr,
+      payments,
+    };
+  } catch (err) {
+    return {
+      ...empty,
+      error: err?.message ? String(err.message).slice(0, 80) : "Razorpay API unreachable",
+    };
+  }
+}
+
+export { handleAdminSummary, handleAdminManageUser, deriveUnpaidReason, fetchRazorpayPayments };

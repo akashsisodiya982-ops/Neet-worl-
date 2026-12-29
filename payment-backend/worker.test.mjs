@@ -769,3 +769,226 @@ test("Admin revoke (pause) preserves remaining trial days and unpause restores a
     assert.equal(data.active, true, `expected ${id} restored after unpause`);
   }
 });
+
+test("POST /telemetry/event validates and saves optional callback phone numbers for app and website visitors", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary } = await import("./admin.js");
+
+  // Website anonymous visitor shares +91 formatted mobile number & name
+  const webRes = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "web_lead5678",
+        platform: "WEB",
+        studentName: "Rohan Sharma",
+        phone: "+91 98765-43210",
+        screen: "Website Popup",
+        action: "Submitted callback phone",
+      }),
+    }),
+    env
+  );
+  assert.equal(webRes.status, 200);
+  assert.equal((await webRes.json()).phoneSaved, true);
+
+  // Invalid phone is safely ignored without crashing
+  const badRes = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "badphone@example.com",
+        platform: "APP",
+        phone: "12345",
+        screen: "App Popup",
+        action: "Invalid phone attempt",
+      }),
+    }),
+    env
+  );
+  assert.equal(badRes.status, 200);
+  assert.equal((await badRes.json()).phoneSaved, false);
+
+  const summaryRes = await handleAdminSummary(
+    env,
+    (payload, status = 200) => new Response(JSON.stringify(payload), { status })
+  );
+  const summary = await summaryRes.json();
+  assert.equal(summary.funnelStats.contactsCollected, 1);
+
+  const webLead = summary.users.find((u) => u.displayName === "Rohan Sharma");
+  assert.ok(webLead);
+  assert.equal(webLead.phone, "9876543210");
+  assert.ok(webLead.phoneCapturedAtMs > 0);
+});
+
+test("handleAdminSummary reconciles directly with Razorpay API and separates manual grants from real revenue", async () => {
+  const env = makeEnv({ RAZORPAY_KEY_ID: "rzp_live_test", RAZORPAY_KEY_SECRET: "secret_test" });
+  const { handleAdminSummary } = await import("./admin.js");
+  const now = Date.now();
+  const future = now + 9 * 24 * 60 * 60 * 1000;
+
+  // Two real Razorpay-paid users + one manual admin grant user
+  await env.SUBSCRIPTIONS.put(
+    "email:real1@example.com",
+    JSON.stringify({
+      active: true,
+      plan: "Prof. NEET Pro (Trial)",
+      expiresAtMs: future,
+      paymentId: "pay_RealTrial01",
+      amountPaise: 1000,
+      source: "payment.captured",
+      originalPaymentSource: "payment.captured",
+      updatedAtMs: now,
+    })
+  );
+  await env.SUBSCRIPTIONS.put(
+    "email:real2@example.com",
+    JSON.stringify({
+      active: true,
+      plan: "Prof. NEET Pro (Trial)",
+      expiresAtMs: future,
+      paymentId: "pay_RealTrial02",
+      amountPaise: 1000,
+      source: "payment.captured",
+      originalPaymentSource: "payment.captured",
+      updatedAtMs: now,
+    })
+  );
+  await env.SUBSCRIPTIONS.put(
+    "email:manual3@example.com",
+    JSON.stringify({
+      active: true,
+      plan: "Prof. NEET Pro (Trial)",
+      expiresAtMs: future,
+      paymentId: "",
+      amountPaise: 0,
+      source: "admin_grant_trial",
+      originalPaymentSource: "admin_grant_trial",
+      updatedAtMs: now,
+    })
+  );
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("api.razorpay.com/v1/payments"));
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "pay_RealTrial01",
+              status: "captured",
+              currency: "INR",
+              amount: 1000,
+              amount_refunded: 0,
+              email: "real1@example.com",
+              contact: "+919876500001",
+              method: "upi",
+              created_at: Math.floor(now / 1000),
+            },
+            {
+              id: "pay_RealTrial02",
+              status: "captured",
+              currency: "INR",
+              amount: 1000,
+              amount_refunded: 0,
+              email: "real2@example.com",
+              contact: "+919876500002",
+              method: "upi",
+              created_at: Math.floor(now / 1000),
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    };
+
+    const res = await handleAdminSummary(
+      env,
+      (payload, status = 200) => new Response(JSON.stringify(payload), { status })
+    );
+    const summary = await res.json();
+
+    assert.equal(summary.razorpaySummary.synced, true);
+    assert.equal(summary.razorpaySummary.capturedCount, 2);
+    assert.equal(summary.razorpaySummary.capturedRevenueInr, 20);
+    assert.equal(summary.stats.trialActiveCount, 2);
+    assert.equal(summary.stats.activePaidTotal, 2);
+    assert.equal(summary.stats.manualGrantActiveCount, 1);
+    assert.equal(summary.stats.realRevenueInr, 20);
+    assert.equal(summary.razorpayPayments.length, 2);
+
+    const manual = summary.users.find((u) => u.email === "manual3@example.com");
+    assert.equal(manual.isManualGrant, true);
+    assert.equal(manual.isVerifiedRazorpayPayment, false);
+    assert.equal(manual.amountPaidInr, 0);
+    assert.equal(manual.verificationLabel, "NOT ON RAZORPAY");
+
+    const real1 = summary.users.find((u) => u.email === "real1@example.com");
+    assert.equal(real1.isVerifiedRazorpayPayment, true);
+    assert.equal(real1.amountPaidInr, 10);
+    assert.equal(real1.verificationLabel, "RAZORPAY VERIFIED");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Admin unpause supports manual days and planType selection while preserving real payment provenance", async () => {
+  const env = makeEnv();
+  const { handleAdminManageUser } = await import("./admin.js");
+  const jsonRes = (payload, status = 200) => new Response(JSON.stringify(payload), { status });
+
+  await env.SUBSCRIPTIONS.put(
+    "email:custompause@example.com",
+    JSON.stringify({
+      active: false,
+      plan: "Prof. NEET Pro (Trial)",
+      expiresAtMs: 0,
+      pausedRemainingMs: 2 * 24 * 60 * 60 * 1000,
+      pausedPrevPlan: "Prof. NEET Pro (Trial)",
+      paymentId: "pay_Orig123456",
+      amountPaise: 1000,
+      originalPaymentSource: "payment.captured",
+      source: "admin_revoke",
+      linkedKeys: ["email:custompause@example.com"],
+    })
+  );
+
+  const saveRecord = async (kv, keys, record) => {
+    for (const k of keys) await kv.put(k, JSON.stringify({ ...record, linkedKeys: keys }));
+  };
+
+  const res = await handleAdminManageUser(
+    new Request("https://verify.example/admin/manage-user", {
+      method: "POST",
+      body: JSON.stringify({
+        identifier: "custompause@example.com",
+        action: "unpause",
+        days: 30,
+        planType: "monthly",
+      }),
+    }),
+    env,
+    jsonRes,
+    (req) => req.text(),
+    saveRecord,
+    async () => {}
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.plan, "Prof. NEET Pro");
+  assert.equal(body.restoredDays, 30);
+
+  const saved = await env.SUBSCRIPTIONS.get("email:custompause@example.com", "json");
+  assert.equal(saved.active, true);
+  assert.equal(saved.paymentId, "pay_Orig123456");
+  assert.equal(saved.originalPaymentSource, "payment.captured");
+  assert.equal(saved.source, "payment.captured");
+  assert.equal(saved.lastAdminAction, "admin_unpause");
+});
+
+

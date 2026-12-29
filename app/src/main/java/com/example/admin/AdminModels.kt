@@ -6,9 +6,38 @@ data class AdminStats(
     val trialActiveCount: Int = 0,
     val trialExpiredChurnedCount: Int = 0,
     val monthlyPaidCount: Int = 0,
+    val manualGrantActiveCount: Int = 0,
     val neverPaidCount: Int = 0,
     val revokedCount: Int = 0,
     val estimatedRevenueInr: Int = 0,
+    val realRevenueInr: Int = 0,
+)
+
+data class RazorpaySummary(
+    val synced: Boolean = false,
+    val syncError: String = "",
+    val capturedCount: Int = 0,
+    val capturedTrialCount: Int = 0,
+    val capturedMonthlyCount: Int = 0,
+    val refundedCount: Int = 0,
+    val capturedRevenueInr: Int = 0,
+    val checkedAtMs: Long = 0L,
+)
+
+data class RazorpayPaymentEntry(
+    val paymentId: String,
+    val amountInr: Int,
+    val netAmountInr: Int,
+    val refundedInr: Int,
+    val isRefunded: Boolean,
+    val planLabel: String,
+    val status: String,
+    val method: String,
+    val email: String,
+    val phone: String,
+    val createdAtMs: Long,
+    val matchedUserEmail: String = "",
+    val matchedUserName: String = "",
 )
 
 data class AdminHealth(
@@ -27,13 +56,22 @@ data class AdminUserEntry(
     val status: String, // MONTHLY_ACTIVE, TRIAL_ACTIVE, TRIAL_EXPIRED, NO_PAYMENT, REVOKED
     val plan: String,
     val expiresAtMs: Long,
+    val firstSeenMs: Long = 0L,
     val lastSeenMs: Long,
     val paymentId: String,
+    val subSource: String = "",
+    val originalPaymentSource: String = "",
+    val amountPaidInr: Int = 0,
+    val isVerifiedRazorpayPayment: Boolean = false,
+    val isManualGrant: Boolean = false,
+    val verificationLabel: String = "UNPAID",
     val platform: String = "APP", // APP, WEB, APP+WEB
     val lastScreen: String = "",
     val lastAction: String = "",
     val unpaidReason: String = "",
     val unpaidFeedback: String = "",
+    val phone: String = "",
+    val phoneCapturedAtMs: Long = 0L,
     val checkoutAttempts: Int = 0,
     val paywallViews: Int = 0,
     val isAnonymousVisitor: Boolean = false,
@@ -48,6 +86,7 @@ data class UnpaidFunnelStats(
     val openedCheckoutUnpaid: Int = 0,
     val viewedPaywallUnpaid: Int = 0,
     val pausedUsers: Int = 0,
+    val contactsCollected: Int = 0,
     val topUnpaidReasons: Map<String, Int> = emptyMap(),
 )
 
@@ -68,6 +107,8 @@ data class AdminAlertItem(
 data class AdminSummary(
     val generatedAtMs: Long = 0L,
     val stats: AdminStats = AdminStats(),
+    val razorpaySummary: RazorpaySummary = RazorpaySummary(),
+    val razorpayPayments: List<RazorpayPaymentEntry> = emptyList(),
     val funnelStats: UnpaidFunnelStats = UnpaidFunnelStats(),
     val trafficSources: Map<String, Int> = emptyMap(),
     val health: AdminHealth = AdminHealth(),

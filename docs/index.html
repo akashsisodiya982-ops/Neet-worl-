@@ -481,6 +481,147 @@
       color: var(--text);
       font-weight: 600;
     }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      background: rgba(5, 12, 17, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal-card {
+      width: min(100%, 420px);
+      background: #0f2430;
+      border: 2px solid var(--teal);
+      border-radius: 22px;
+      padding: 22px 20px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .modal-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .modal-close {
+      min-width: 40px;
+      min-height: 40px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .modal-desc {
+      margin: 0 0 14px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .modal-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--teal);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .modal-input {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 15px;
+      margin-bottom: 12px;
+    }
+    .modal-input:focus {
+      outline: none;
+      border-color: var(--teal);
+    }
+    .phone-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .phone-prefix {
+      min-height: 48px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-2);
+      color: var(--gold);
+      font-weight: 800;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+    }
+    .phone-row .modal-input { margin-bottom: 0; flex: 1; }
+    .modal-error {
+      font-size: 13px;
+      color: #ff8e8e;
+      margin: 0 0 10px;
+      display: none;
+    }
+    .modal-success {
+      font-size: 14px;
+      color: var(--teal);
+      font-weight: 700;
+      margin: 6px 0 0;
+      display: none;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .modal-submit {
+      flex: 1.4;
+      min-height: 48px;
+      border: none;
+      border-radius: 12px;
+      background: var(--teal);
+      color: var(--btn-text);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .modal-skip {
+      flex: 1;
+      min-height: 48px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .modal-note {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: #8fa5b0;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -605,6 +746,11 @@
            data-hi="&#128222; कॉल करें">
           &#128222; Call Support
         </a>
+        <button type="button" id="openCallbackBtn" class="btn-secondary" style="cursor:pointer;"
+                data-en="&#128241; Request Callback"
+                data-hi="&#128241; कॉल-बैक मांगें">
+          &#128241; Request Callback
+        </button>
       </div>
     </div>
 
@@ -683,6 +829,57 @@
     </div>
   </div>
 
+  <div id="contactModalOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="contactModalTitle" class="modal-title"
+            data-en="Need Help? Get a Quick Callback &#128222;"
+            data-hi="मदद चाहिए? जल्दी कॉल-बैक पाएं &#128222;">Need Help? Get a Quick Callback &#128222;</h3>
+        <button type="button" id="contactModalClose" class="modal-close" aria-label="Close popup">✕</button>
+      </div>
+      <p class="modal-desc"
+         data-en="Share your WhatsApp / mobile number so our mentor team can call and help you with the ₹10 trial, APK download, or any NEET doubt. (Optional)"
+         data-hi="अपना WhatsApp / मोबाइल नंबर दें ताकि हमारी मेंटर टीम कॉल करके ₹10 ट्रायल, APK डाउनलोड या पढ़ाई में आपकी मदद कर सके। (वैकल्पिक)">
+        Share your WhatsApp / mobile number so our mentor team can call and help you with the ₹10 trial, APK download, or any NEET doubt. (Optional)
+      </p>
+      <form id="contactModalForm">
+        <label class="modal-label" for="visitorNameInput"
+               data-en="Your Name (Optional)"
+               data-hi="आपका नाम (वैकल्पिक)">Your Name (Optional)</label>
+        <input id="visitorNameInput" class="modal-input" type="text" maxlength="50" autocomplete="name"
+               placeholder="e.g. Rohan Sharma" />
+
+        <label class="modal-label" for="visitorPhoneInput"
+               data-en="Mobile / WhatsApp Number"
+               data-hi="मोबाइल / WhatsApp नंबर">Mobile / WhatsApp Number</label>
+        <div class="phone-row">
+          <span class="phone-prefix">+91</span>
+          <input id="visitorPhoneInput" class="modal-input" type="tel" inputmode="numeric" maxlength="10"
+                 autocomplete="tel-national" placeholder="9876543210" />
+        </div>
+
+        <p id="contactModalError" class="modal-error"></p>
+        <p id="contactModalSuccess" class="modal-success"
+           data-en="Thank you! Our team will contact you soon."
+           data-hi="धन्यवाद! हमारी टीम जल्द ही आपसे संपर्क करेगी।">Thank you! Our team will contact you soon.</p>
+
+        <div class="modal-actions">
+          <button type="button" id="contactModalSkip" class="modal-skip"
+                  data-en="Skip for now"
+                  data-hi="अभी नहीं">Skip for now</button>
+          <button type="submit" id="contactModalSubmit" class="modal-submit"
+                  data-en="Request Callback"
+                  data-hi="नंबर सेव करें">Request Callback</button>
+        </div>
+      </form>
+      <p class="modal-note"
+         data-en="Private &amp; secure — used only by Prof. NEET support to help you."
+         data-hi="सुरक्षित — केवल Prof. NEET सपोर्ट टीम द्वारा सहायता के लिए उपयोग होगा।">
+        Private &amp; secure — used only by Prof. NEET support to help you.
+      </p>
+    </div>
+  </div>
+
   <script>
     (function () {
       var STORAGE_KEY = "prof_neet_lang";
@@ -715,7 +912,7 @@
 
       var visitorId = getVisitorId();
 
-      function trackEvent(screen, action, unpaidReason) {
+      function trackEvent(screen, action, unpaidReason, extra) {
         try {
           var payload = {
             visitorId: visitorId,
@@ -726,6 +923,8 @@
             appVersion: "Web"
           };
           if (unpaidReason) payload.unpaidReason = unpaidReason;
+          if (extra && extra.phone) payload.phone = extra.phone;
+          if (extra && extra.studentName) payload.studentName = extra.studentName;
           fetch(TELEMETRY_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -954,6 +1153,78 @@
           trackEvent("Pricing", "Shared unpaid feedback", reason);
         });
       }
+
+      // First-visit Callback Phone Popup
+      var PHONE_PROMPT_KEY = "prof_neet_phone_prompt_done_v1";
+      var contactOverlay = document.getElementById("contactModalOverlay");
+      var contactClose = document.getElementById("contactModalClose");
+      var contactSkip = document.getElementById("contactModalSkip");
+      var contactForm = document.getElementById("contactModalForm");
+      var contactNameInput = document.getElementById("visitorNameInput");
+      var contactPhoneInput = document.getElementById("visitorPhoneInput");
+      var contactError = document.getElementById("contactModalError");
+      var contactSuccess = document.getElementById("contactModalSuccess");
+      var openCallbackBtn = document.getElementById("openCallbackBtn");
+
+      function openContactModal() {
+        if (!contactOverlay) return;
+        if (contactError) contactError.style.display = "none";
+        if (contactSuccess) contactSuccess.style.display = "none";
+        contactOverlay.classList.add("open");
+      }
+
+      function closeContactModal(markDone) {
+        if (contactOverlay) contactOverlay.classList.remove("open");
+        if (markDone) {
+          try { localStorage.setItem(PHONE_PROMPT_KEY, "1"); } catch (e) {}
+        }
+      }
+
+      if (contactClose) contactClose.addEventListener("click", function () { closeContactModal(true); });
+      if (contactSkip) {
+        contactSkip.addEventListener("click", function () {
+          trackEvent("Website Popup", "Skipped callback popup");
+          closeContactModal(true);
+        });
+      }
+      if (openCallbackBtn) openCallbackBtn.addEventListener("click", openContactModal);
+      if (contactPhoneInput) {
+        contactPhoneInput.addEventListener("input", function () {
+          this.value = this.value.replace(/\D/g, "").slice(0, 10);
+        });
+      }
+
+      if (contactForm) {
+        contactForm.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var isHindi = document.documentElement.lang === "hi";
+          var digits = (contactPhoneInput && contactPhoneInput.value ? contactPhoneInput.value : "").replace(/\D/g, "");
+          if (!/^[6-9]\d{9}$/.test(digits)) {
+            if (contactError) {
+              contactError.textContent = isHindi
+                ? "कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें।"
+                : "Please enter a valid 10-digit Indian mobile number.";
+              contactError.style.display = "block";
+            }
+            return;
+          }
+          if (contactError) contactError.style.display = "none";
+          var visitorName = contactNameInput && contactNameInput.value ? contactNameInput.value.trim() : "";
+          trackEvent("Website Popup", "Submitted callback phone", "", {
+            phone: digits,
+            studentName: visitorName
+          });
+          if (contactSuccess) contactSuccess.style.display = "block";
+          try { localStorage.setItem(PHONE_PROMPT_KEY, "1"); } catch (e) {}
+          setTimeout(function () { closeContactModal(true); }, 1100);
+        });
+      }
+
+      try {
+        if (!localStorage.getItem(PHONE_PROMPT_KEY)) {
+          setTimeout(openContactModal, 900);
+        }
+      } catch (e) {}
     })();
   </script>
 </body>
