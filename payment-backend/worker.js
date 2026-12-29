@@ -20,7 +20,12 @@
  *                     Response: { "active": true|false, "plan": "...", "expiresAtMs": <epochMs>, "message": "..." }
  */
 
-import { handleTelemetryOrAdmin, verifyFirebaseAdmin, recordAdminAlert } from "./admin.js";
+import {
+  handleTelemetryOrAdmin,
+  verifyFirebaseAdmin,
+  recordAdminAlert,
+  autoResolveAdminAlerts,
+} from "./admin.js";
 import { handleAiRouter } from "./ai-router.js";
 
 const EXPECTED_PACKAGE_NAME = "com.aistudio.profneet.kvrtxm";
@@ -57,6 +62,7 @@ export default {
             razorpayApi: Boolean(env && env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
             groqFreeAi: Boolean(env && env.GROQ_API_KEY),
             openRouterFreeAi: Boolean(env && env.OPENROUTER_API_KEY),
+            elevenLabsFreeTts: Boolean(env && env.ELEVENLABS_API_KEY),
             freeOnlyAiLock: true,
           },
         },
@@ -69,6 +75,7 @@ export default {
       readBodyLimited,
       verifyFirebaseAdmin,
       recordAdminAlert,
+      autoResolveAdminAlerts,
     });
     if (aiResponse) return aiResponse;
 

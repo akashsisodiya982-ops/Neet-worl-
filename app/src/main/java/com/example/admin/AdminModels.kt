@@ -103,6 +103,8 @@ data class AdminAlertItem(
     val appVersion: String,
     val lastUserEmail: String,
     val resolved: Boolean,
+    val resolvedAtMs: Long = 0L,
+    val resolvedReason: String = "",
 )
 
 data class AdminSummary(
@@ -151,6 +153,8 @@ data class AiRouterConfig(
     val openRouterTextModel: String = "openrouter/free",
     val openRouterVisionModel: String = "nvidia/nemotron-3.5-super-vl:free",
     val disabledModels: List<String> = emptyList(),
+    val elevenLabsEnabled: Boolean = true,
+    val elevenLabsMonthlyCharLimit: Int = 10_000,
     val cacheEnabled: Boolean = true,
     val crossCheckEnabled: Boolean = false,
     val dailyUserLimit: Int = 40,
@@ -180,6 +184,58 @@ data class AiModelQuotaStatus(
     val inCooldown: Boolean,
     val levelStatus: String, // OK, NEAR_LIMIT, EXHAUSTED, PAUSED, NEEDS_KEY
     val lastError: String = "",
+    val bestFor: String = "",
+    val taskHint: String = "",
+)
+
+data class AiHealthDiagnosis(
+    val target: String,
+    val displayName: String,
+    val status: String, // HEALTHY, NEEDS_KEY, PAUSED, COOLDOWN, LIMIT_HIT, ERROR
+    val detail: String,
+    val fix: String = "",
+)
+
+data class AiOverallHealth(
+    val overallHealthy: Boolean = false,
+    val workingCount: Int = 0,
+    val issueCount: Int = 0,
+    val needsKeyCount: Int = 0,
+    val pausedCount: Int = 0,
+    val summaryLine: String = "",
+    val diagnoses: List<AiHealthDiagnosis> = emptyList(),
+)
+
+data class ElevenLabsStatus(
+    val configured: Boolean = false,
+    val enabled: Boolean = true,
+    val voiceId: String = "",
+    val usedMonthChars: Int = 0,
+    val monthlyCharLimit: Int = 10_000,
+    val remainingChars: Int = 10_000,
+    val percentUsed: Int = 0,
+    val requests: Int = 0,
+    val lastError: String = "",
+    val levelStatus: String = "NEEDS_KEY",
+    val statusLabel: String = "NEEDS ELEVENLABS_API_KEY",
+    val bestFor: String = "Studio Hindi Voice",
+    val taskHint: String = "Strictly capped at 10,000 free chars/month; auto-falls back to Android TTS.",
+    val whenPaidStarts: String = "Locked FREE: stops at 10,000 chars/month so ₹0 is ever billed.",
+)
+
+data class StudentAiModelOption(
+    val id: String,
+    val provider: String,
+    val model: String,
+    val displayName: String,
+    val bestFor: String,
+    val taskHint: String,
+    val configured: Boolean,
+    val enabled: Boolean,
+    val inCooldown: Boolean,
+    val remainingToday: Int,
+    val dailyFreeLimit: Int,
+    val statusLabel: String,
 )
 
 data class FreeServiceMeter(
@@ -222,6 +278,8 @@ data class AiManagementSnapshot(
     val budgetAlertPercent: Int = 80,
     val stats: AiRouterStats = AiRouterStats(),
     val config: AiRouterConfig = AiRouterConfig(),
+    val healthSummary: AiOverallHealth = AiOverallHealth(),
+    val elevenLabs: ElevenLabsStatus = ElevenLabsStatus(),
     val providers: List<AiProviderStatus> = emptyList(),
     val modelQuotas: List<AiModelQuotaStatus> = emptyList(),
     val serviceMeters: List<FreeServiceMeter> = emptyList(),

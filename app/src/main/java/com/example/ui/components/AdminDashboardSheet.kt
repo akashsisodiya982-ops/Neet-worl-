@@ -34,10 +34,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -117,6 +119,7 @@ fun AdminDashboardScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedFilter by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
+    var globalSearchQuery by remember { mutableStateOf("") }
     var manualEmail by remember { mutableStateOf("") }
     var drillDownTarget by remember { mutableStateOf<AdminDrillDownTarget?>(null) }
     var unpauseRequest by remember { mutableStateOf<UnpauseRequest?>(null) }
@@ -229,6 +232,82 @@ fun AdminDashboardScreen(
                 }
             }
 
+            // Live All-AI Health Summary Banner
+            val aiHealth = state.aiSnapshot?.healthSummary
+            if (aiHealth != null && aiHealth.diagnoses.isNotEmpty()) {
+                val aiHasIssue = !aiHealth.overallHealthy || aiHealth.issueCount > 0
+                Surface(
+                    color = if (aiHasIssue) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    onClick = {
+                        globalSearchQuery = ""
+                        selectedTab = 3
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .testTag("admin_ai_health_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (aiHasIssue) Icons.Rounded.WarningAmber else Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (aiHasIssue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (aiHasIssue) "AI Health: ${aiHealth.issueCount} Stuck / Limited" else "All Active AI Models Healthy",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (aiHasIssue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = aiHealth.summaryLine.ifBlank { "${aiHealth.workingCount} working • Tap to check all & limits" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (aiHasIssue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open AI health details",
+                            tint = if (aiHasIssue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+
+            // Global Search Bar — find any AI model, error/alert, setting, or user instantly
+            OutlinedTextField(
+                value = globalSearchQuery,
+                onValueChange = { globalSearchQuery = it },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (globalSearchQuery.isNotBlank()) {
+                        IconButton(onClick = { globalSearchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                placeholder = { Text("Search AI model, error, setting, or user...") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("admin_global_search_bar"),
+            )
+
             if (!state.statusMessage.isNullOrBlank() || !state.errorMessage.isNullOrBlank()) {
                 val isErr = !state.errorMessage.isNullOrBlank()
                 Surface(
@@ -247,10 +326,11 @@ fun AdminDashboardScreen(
                 }
             }
 
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                edgePadding = 8.dp,
-            ) {
+            if (globalSearchQuery.isBlank()) {
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    edgePadding = 8.dp,
+                ) {
                 AdminTabs.forEachIndexed { idx, title ->
                     val label = if (idx == 2 && alertCount > 0) "$title ($alertCount)" else title
                     Tab(
@@ -268,6 +348,7 @@ fun AdminDashboardScreen(
                     )
                 }
             }
+            }
 
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
@@ -277,7 +358,27 @@ fun AdminDashboardScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    when (selectedTab) {
+                    val gq = globalSearchQuery.trim().lowercase()
+                    if (gq.isNotEmpty()) {
+                        globalAdminSearchContent(
+                            query = gq,
+                            state = state,
+                            summary = summary,
+                            onJumpToTab = { tabIdx ->
+                                globalSearchQuery = ""
+                                selectedTab = tabIdx
+                            },
+                            onResolveAlert = onResolveAlert,
+                            onTestAi = onTestAi,
+                            onInspectUser = { u ->
+                                drillDownTarget = AdminDrillDownTarget.UsersList(
+                                    title = u.displayName.ifBlank { u.email },
+                                    subtitle = "Complete student profile & Razorpay status",
+                                    users = listOf(u),
+                                )
+                            },
+                        )
+                    } else when (selectedTab) {
                         0 -> overviewContent(
                             summary = summary,
                             state = state,
@@ -1534,6 +1635,13 @@ private fun AlertCard(
             if (alert.suggestedFix.isNotBlank()) {
                 Text("Fix: ${alert.suggestedFix}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
+            if (alert.resolved && alert.resolvedReason.isNotBlank()) {
+                Text(
+                    text = alert.resolvedReason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
             Text(
                 text = "Last: ${formatAdminTime(alert.lastSeenMs)}" +
                     (if (alert.appVersion.isNotBlank()) " • v${alert.appVersion}" else "") +
@@ -1547,6 +1655,215 @@ private fun AlertCard(
                     enabled = !isMutating,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text("Mark Resolved") }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.globalAdminSearchContent(
+    query: String,
+    state: AdminUiState,
+    summary: AdminSummary?,
+    onJumpToTab: (Int) -> Unit,
+    onResolveAlert: (String?, Boolean, Boolean) -> Unit,
+    onTestAi: (String) -> Unit,
+    onInspectUser: (AdminUserEntry) -> Unit,
+) {
+    val snap = state.aiSnapshot
+    val matchingDiagnoses = snap?.healthSummary?.diagnoses.orEmpty().filter {
+        it.displayName.lowercase().contains(query) ||
+            it.target.lowercase().contains(query) ||
+            it.status.lowercase().contains(query) ||
+            it.detail.lowercase().contains(query) ||
+            it.fix.lowercase().contains(query)
+    }
+    val matchingModels = snap?.modelQuotas.orEmpty().filter {
+        it.displayName.lowercase().contains(query) ||
+            it.model.lowercase().contains(query) ||
+            it.provider.lowercase().contains(query) ||
+            it.bestFor.lowercase().contains(query) ||
+            it.levelStatus.lowercase().contains(query) ||
+            it.lastError.lowercase().contains(query)
+    }
+    val matchingAlerts = summary?.alerts.orEmpty().filter {
+        it.feature.lowercase().contains(query) ||
+            it.message.lowercase().contains(query) ||
+            it.suggestedFix.lowercase().contains(query) ||
+            it.severity.lowercase().contains(query) ||
+            it.resolvedReason.lowercase().contains(query)
+    }
+    val matchingUsers = summary?.users.orEmpty().filter {
+        it.email.lowercase().contains(query) ||
+            it.displayName.lowercase().contains(query) ||
+            it.phone.lowercase().contains(query) ||
+            it.city.lowercase().contains(query) ||
+            it.paymentId.lowercase().contains(query) ||
+            it.status.lowercase().contains(query) ||
+            it.lastAction.lowercase().contains(query)
+    }.take(10)
+
+    val settingIndex = listOf(
+        Triple("ElevenLabs Free Voice (10K Cap)", "Toggle ON/OFF, free monthly quota, API key check", 3),
+        Triple("All AI Health Check & Auto-Resolve", "Test Groq, OpenRouter, Gemini, Cerebras, Mistral, Cohere, NVIDIA, GitHub", 3),
+        Triple("Feature Kill Switches", "Pause/enable Virtual Lab, Mentor, Doubt Solver, PDF Reader, Drills", 4),
+        Triple("App Update Notification (APK Link)", "Push new versionCode & force-update notification to existing apps", 4),
+        Triple("Manual User Pause / Unpause", "Grant 10d trial, 31d monthly, pause or restore custom days", 4),
+        Triple("Razorpay Live Sync & Revenue", "Inspect exact captured payment IDs & refunds", 0),
+        Triple("Backend Self-Test & Test Alert", "Check KV, Webhook, App Check & Firebase health", 4),
+    ).filter { (title, desc, _) ->
+        title.lowercase().contains(query) || desc.lowercase().contains(query)
+    }
+
+    val totalHits = matchingDiagnoses.size + matchingModels.size + matchingAlerts.size + matchingUsers.size + settingIndex.size
+    item(key = "global_search_header") {
+        Text(
+            text = "Found $totalHits match(es) for \"$query\"",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+
+    if (totalHits == 0) {
+        item(key = "global_search_empty") {
+            Text(
+                text = "No matching AI model, error, setting, or user found. Try words like \"groq\", \"elevenlabs\", \"error\", \"update\", or a phone number.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    if (matchingAlerts.isNotEmpty()) {
+        item(key = "gs_alerts_hdr") {
+            Text("Errors & Alerts (${matchingAlerts.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        items(matchingAlerts, key = { "gs_alt_${it.id}" }) { alert ->
+            AlertCard(alert = alert, isMutating = state.isMutating) {
+                onResolveAlert(alert.id, false, false)
+            }
+        }
+    }
+
+    if (matchingDiagnoses.isNotEmpty()) {
+        item(key = "gs_diag_hdr") {
+            Text("AI Provider Health (${matchingDiagnoses.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        items(matchingDiagnoses, key = { "gs_diag_${it.target}" }) { d ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = { onJumpToTab(3) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${d.displayName} • ${d.status}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(d.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (d.target != "gemini_firebase" && d.status != "NEEDS_KEY") {
+                        OutlinedButton(onClick = { onTestAi(d.target) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Test")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (matchingModels.isNotEmpty()) {
+        item(key = "gs_models_hdr") {
+            Text("AI Models (${matchingModels.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        items(matchingModels, key = { "gs_mq_${it.key}" }) { mq ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = { onJumpToTab(3) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(mq.displayName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Left: ${mq.remainingToday}/${mq.dailyFreeLimit} • ${mq.levelStatus}" +
+                                (if (mq.bestFor.isNotBlank()) " • ${mq.bestFor}" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Open AI tab")
+                }
+            }
+        }
+    }
+
+    if (settingIndex.isNotEmpty()) {
+        item(key = "gs_settings_hdr") {
+            Text("Settings & Controls (${settingIndex.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        items(settingIndex, key = { "gs_set_${it.first}" }) { (title, desc, tabIdx) ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = { onJumpToTab(tabIdx) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Jump to setting")
+                }
+            }
+        }
+    }
+
+    if (matchingUsers.isNotEmpty()) {
+        item(key = "gs_users_hdr") {
+            Text("Users (${matchingUsers.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        items(matchingUsers, key = { "gs_usr_${it.email}" }) { u ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = { onInspectUser(u) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(u.displayName.ifBlank { u.email }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${u.status}${if (u.phone.isNotBlank()) " • +91 ${u.phone}" else ""}${if (u.city.isNotBlank()) " • ${u.city}" else ""}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Inspect user")
+                }
             }
         }
     }

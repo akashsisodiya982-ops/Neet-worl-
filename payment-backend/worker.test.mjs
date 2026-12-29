@@ -1121,3 +1121,222 @@ test("Admin email is excluded from all user counts/telemetry, heartbeat reports 
   assert.equal(cfg.appConfig.forceUpdate, true);
 });
 
+test("GET /ai/models exposes task suggestions and respects Admin paused models", async () => {
+  const env = makeEnv({ GROQ_API_KEY: "gsk_test" });
+  await env.SUBSCRIPTIONS.put(
+    "ai:config",
+    JSON.stringify({ groqEnabled: true, disabledModels: ["groq:openai/gpt-oss-120b"], elevenLabsEnabled: false })
+  );
+
+  const res = await worker.fetch(new Request("https://verify.example/ai/models"), env);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.freeOnlyLock, true);
+
+  const paused = body.models.find((m) => m.id === "groq:openai/gpt-oss-120b");
+  assert.equal(paused.enabled, false);
+  assert.equal(paused.statusLabel, "PAUSED");
+  assert.equal(paused.bestFor, "Physics Numericals");
+
+  const ready = body.models.find((m) => m.id === "groq:openai/gpt-oss-20b");
+  assert.equal(ready.enabled, true);
+  assert.equal(ready.configured, true);
+  assert.equal(ready.statusLabel, "READY");
+  assert.equal(body.elevenLabs.enabled, false);
+});
+
+test("POST /ai/route honors preferredProvider/preferredModel, enforces Admin pauses, and auto-resolves matching alerts", async () => {
+  const env = makeEnv({ GROQ_API_KEY: "gsk_test" });
+  const { recordAdminAlert } = await import("./admin.js");
+
+  // Seed an active Groq outage alert + an unrelated Model Free Limit alert
+  await recordAdminAlert(env, null, {
+    feature: "Multi-AI Router",
+    severity: "CRITICAL",
+    message: "groq timeout during Physics doubt",
+  });
+  await recordAdminAlert(env, null, {
+    feature: "Model Free Limit",
+    severity: "WARNING",
+    message: "groq:openai/gpt-oss-20b reached 80%",
+  });
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.ok(String(url).includes("api.groq.com"));
+      const reqBody = JSON.parse(init.body);
+      assert.equal(reqBody.model, "qwen/qwen3-32b");
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "OK TEST REPLY" } }] }),
+        { status: 200 }
+      );
+    };
+
+    const okRes = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "FAST",
+          prompt: "Reply OK",
+          preferredProvider: "groq",
+          preferredModel: "qwen/qwen3-32b",
+          testOnly: true,
+        }),
+      }),
+      env
+    );
+    const okData = await okRes.json();
+    assert.equal(okData.ok, true);
+    assert.equal(okData.provider, "groq");
+    assert.equal(okData.model, "qwen/qwen3-32b");
+
+    // Wait a tick for scheduleSave autoResolve promise
+    await new Promise((r) => setTimeout(r, 20));
+    const alerts = await env.SUBSCRIPTIONS.get("admin:alerts", "json");
+    const routerAlert = alerts.find((a) => a.feature === "Multi-AI Router");
+    const limitAlert = alerts.find((a) => a.feature === "Model Free Limit");
+    assert.equal(routerAlert.resolved, true);
+    assert.ok(routerAlert.resolvedReason.includes("Auto-resolved"));
+    assert.equal(limitAlert.resolved, false);
+
+    // Pausing that model blocks strictModel manual test cleanly
+    await env.SUBSCRIPTIONS.put(
+      "ai:config",
+      JSON.stringify({ groqEnabled: true, disabledModels: ["groq:qwen/qwen3-32b"] })
+    );
+    const pausedRes = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "FAST",
+          prompt: "Reply OK",
+          preferredProvider: "groq",
+          preferredModel: "qwen/qwen3-32b",
+          strictModel: true,
+        }),
+      }),
+      env
+    );
+    const pausedData = await pausedRes.json();
+    assert.equal(pausedData.ok, false);
+    assert.equal(pausedData.pausedByAdmin, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("POST /ai/tts enforces ElevenLabs 10K free monthly cap, Admin toggle, and device TTS fallback", async () => {
+  // 1. Missing key -> honest fallback
+  const envNoKey = makeEnv();
+  const rNoKey = await (
+    await worker.fetch(
+      new Request("https://verify.example/ai/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Namaste NEET aspirants" }),
+      }),
+      envNoKey
+    )
+  ).json();
+  assert.equal(rNoKey.ok, false);
+  assert.equal(rNoKey.fallbackToDeviceTts, true);
+  assert.equal(rNoKey.needsKey, true);
+
+  // 2. Key set, Admin OFF -> fallback
+  const env = makeEnv({ ELEVENLABS_API_KEY: "el_test_key" });
+  await env.SUBSCRIPTIONS.put("ai:config", JSON.stringify({ elevenLabsEnabled: false, elevenLabsMonthlyCharLimit: 10000 }));
+  const rPaused = await (
+    await worker.fetch(
+      new Request("https://verify.example/ai/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Hello" }),
+      }),
+      env
+    )
+  ).json();
+  assert.equal(rPaused.pausedByAdmin, true);
+  assert.equal(rPaused.fallbackToDeviceTts, true);
+
+  // 3. Key set, Admin ON, within cap -> returns audio/mpeg and tracks chars
+  await env.SUBSCRIPTIONS.put("ai:config", JSON.stringify({ elevenLabsEnabled: true, elevenLabsMonthlyCharLimit: 10000 }));
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("api.elevenlabs.io/v1/text-to-speech/"));
+      return new Response(new Uint8Array([73, 68, 51]), {
+        status: 200,
+        headers: { "Content-Type": "audio/mpeg" },
+      });
+    };
+    const rOk = await worker.fetch(
+      new Request("https://verify.example/ai/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Ohm law" }),
+      }),
+      env
+    );
+    assert.equal(rOk.status, 200);
+    assert.equal(rOk.headers.get("Content-Type"), "audio/mpeg");
+    assert.equal(rOk.headers.get("X-ElevenLabs-Used-Chars"), "7");
+    assert.equal(rOk.headers.get("X-ElevenLabs-Remaining-Chars"), "9993");
+
+    // 4. Exceeding 10,000 cap -> strictly blocked, zero paid overrun!
+    const month = new Date().toISOString().slice(0, 7);
+    await env.SUBSCRIPTIONS.put(
+      "ai:elevenlabs:quota",
+      JSON.stringify({ month, usedChars: 9998, requests: 50, lastError: "" })
+    );
+    const rCap = await (
+      await worker.fetch(
+        new Request("https://verify.example/ai/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "Too long text" }),
+        }),
+        env
+      )
+    ).json();
+    assert.equal(rCap.ok, false);
+    assert.equal(rCap.limitHit, true);
+    assert.equal(rCap.fallbackToDeviceTts, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("autoResolveAdminAlerts marks matching Razorpay/Health alert resolved in handleAdminSummary", async () => {
+  const env = makeEnv({
+    RAZORPAY_WEBHOOK_SECRET: "whsec_test",
+    RAZORPAY_KEY_ID: "rzp_live_test",
+    RAZORPAY_KEY_SECRET: "rzp_secret_test",
+  });
+  const { recordAdminAlert, handleAdminSummary } = await import("./admin.js");
+  await recordAdminAlert(env, null, {
+    feature: "Razorpay API",
+    severity: "ERROR",
+    message: "Razorpay webhook temporarily failed",
+  });
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ items: [] }), { status: 200 });
+    const summary = await (
+      await handleAdminSummary(env, (payload, status = 200) => new Response(JSON.stringify(payload), { status }))
+    ).json();
+    assert.equal(summary.health.allHealthy, true);
+    assert.equal(summary.unresolvedAlertCount, 0);
+    assert.equal(summary.alerts[0].resolved, true);
+    assert.ok(summary.alerts[0].resolvedReason.includes("Auto-resolved"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+

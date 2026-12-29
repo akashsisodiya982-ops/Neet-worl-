@@ -189,7 +189,7 @@ object AppUpdateManager {
                 )
             }
             ghHasNewer -> {
-                val gh = githubRelease!!
+                val gh = githubRelease ?: return
                 val key = "gh_${gh.tagName}"
                 AppUpdateNotice(
                     versionKey = key,

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmarks
@@ -85,10 +86,12 @@ import com.example.auth.GoogleAuthManager
 import com.example.billing.BillingManager
 import com.example.data.AppUpdateManager
 import com.example.data.LocalStudyStore
+import com.example.data.MultiAiRouterClient
 import com.example.data.NeetSubject
 import com.example.data.ProfNeetAiService
 import com.example.data.TeachingLanguage
 import com.example.ui.components.AdminDashboardScreen
+import com.example.ui.components.AiModelSelectorSheet
 import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.ContactPhonePromptDialog
 import com.example.ui.components.FormulaVaultSheet
@@ -244,6 +247,10 @@ fun ProfNeetApp() {
 
     var showLoginPreview by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
+    var showAiModelSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        MultiAiRouterClient.ensurePrefsLoaded(context)
+    }
     var showSourcePrompt by remember(context) {
         mutableStateOf(AdminMonitor.shouldShowSourcePrompt(context))
     }
@@ -1144,6 +1151,21 @@ fun ProfNeetApp() {
                 OutlinedButton(
                     onClick = {
                         showSettingsSheet = false
+                        showAiModelSheet = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_ai_model_button"),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("AI Model & Live Test (${MultiAiRouterClient.selectedModelShortLabel()})")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
                         showMainTour = true
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -1301,6 +1323,15 @@ fun ProfNeetApp() {
 
     if (showPrivacySheet) {
         PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
+    }
+
+    if (showAiModelSheet) {
+        AiModelSelectorSheet(
+            onDismiss = { showAiModelSheet = false },
+            onModelSelected = { id ->
+                vm.showMessage("AI Model set to: ${MultiAiRouterClient.selectedModelShortLabel(id)}")
+            },
+        )
     }
 
     if (showAdminDashboard) {

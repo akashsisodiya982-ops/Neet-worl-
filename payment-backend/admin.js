@@ -416,6 +416,56 @@ export async function recordAdminAlert(env, ctx, { feature = "App", severity = "
   return savedAlert;
 }
 
+/**
+ * Automatically marks matching unresolved alerts as resolved when a real health check
+ * or live provider call succeeds. Only writes to KV if at least one alert changed.
+ */
+export async function autoResolveAdminAlerts(
+  env,
+  matcherTerms = [],
+  reason = "Verified healthy automatically.",
+  { skipFeaturePrefixes = [] } = {}
+) {
+  if (!env || !env.SUBSCRIPTIONS) return 0;
+  const terms = (Array.isArray(matcherTerms) ? matcherTerms : [matcherTerms])
+    .map((t) => String(t || "").trim().toLowerCase())
+    .filter(Boolean);
+  if (terms.length === 0) return 0;
+
+  const existingList = (await env.SUBSCRIPTIONS.get(ALERTS_KV_KEY, "json")) || [];
+  const alerts = Array.isArray(existingList) ? existingList : [];
+  if (alerts.length === 0) return 0;
+
+  const now = Date.now();
+  const safeReason = cleanString(reason, 220) || "Verified healthy automatically.";
+  const skipPrefixes = skipFeaturePrefixes.map((p) => String(p || "").toLowerCase()).filter(Boolean);
+  let resolvedCount = 0;
+
+  const updated = alerts.map((a) => {
+    if (!a || a.resolved === true) return a;
+    const feat = String(a.feature || "").toLowerCase();
+    if (skipPrefixes.some((p) => feat.startsWith(p))) return a;
+    const haystack = `${feat} ${String(a.message || "").toLowerCase()}`;
+    if (terms.some((term) => haystack.includes(term))) {
+      resolvedCount += 1;
+      return {
+        ...a,
+        resolved: true,
+        resolvedAtMs: now,
+        resolvedReason: safeReason,
+      };
+    }
+    return a;
+  });
+
+  if (resolvedCount > 0) {
+    await env.SUBSCRIPTIONS.put(ALERTS_KV_KEY, JSON.stringify(updated), {
+      expirationTtl: USER_TTL_SECONDS,
+    });
+  }
+  return resolvedCount;
+}
+
 async function handleAdminSummary(env, jsonResponse) {
   if (!env || !env.SUBSCRIPTIONS) {
     return jsonResponse({ ok: false, error: "Storage unavailable" }, 500);
@@ -761,8 +811,7 @@ async function handleAdminSummary(env, jsonResponse) {
       .slice(0, 6)
   );
 
-  const alerts = Array.isArray(rawAlerts) ? rawAlerts : [];
-  const unresolvedAlertCount = alerts.filter((a) => a && a.resolved !== true).length;
+  let alerts = Array.isArray(rawAlerts) ? rawAlerts : [];
 
   const health = {
     kv: Boolean(env && env.SUBSCRIPTIONS),
@@ -771,6 +820,19 @@ async function handleAdminSummary(env, jsonResponse) {
     checkedAtMs: now,
   };
   health.allHealthy = health.kv && health.webhookSecret && health.razorpayApi;
+
+  if (health.allHealthy && rzpLive.synced && alerts.some((a) => a && a.resolved !== true)) {
+    const resolved = await autoResolveAdminAlerts(
+      env,
+      ["backend health", "razorpay", "webhook"],
+      "Auto-resolved: KV, Webhook & Razorpay API verified healthy."
+    );
+    if (resolved > 0) {
+      const refreshed = await env.SUBSCRIPTIONS.get(ALERTS_KV_KEY, "json");
+      if (Array.isArray(refreshed)) alerts = refreshed;
+    }
+  }
+  const unresolvedAlertCount = alerts.filter((a) => a && a.resolved !== true).length;
 
   const realRevenueInr = rzpLive.synced ? rzpLive.capturedRevenueInr : verifiedKvRevenueInr;
   const activePaidTotal = verifiedMonthlyActiveCount + verifiedTrialActiveCount;

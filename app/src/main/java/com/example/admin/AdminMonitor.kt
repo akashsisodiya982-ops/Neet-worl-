@@ -713,20 +713,33 @@ object AdminMonitor {
                     _state.value = _state.value.copy(isAiLoading = false, errorMessage = "AI connectivity test failed (HTTP $code).")
                     return@launch
                 }
-                val resObj = JSONObject(body).optJSONObject("results") ?: JSONObject()
+                val root = JSONObject(body)
+                val resObj = root.optJSONObject("results") ?: JSONObject()
+                val autoResolved = root.optInt("autoResolvedCount", 0)
                 val detail = buildList {
                     resObj.keys().forEach { key ->
                         val item = resObj.optJSONObject(key)
                         val ok = item?.optBoolean("ok", false) == true
+                        val status = item?.optString("status").orEmpty()
                         val msg = item?.optString("detail").orEmpty()
-                        add("${key.uppercase()}: ${if (ok) "OK" else "FAIL"} — $msg")
+                        val tag = if (ok) "OK" else if (status == "NEEDS_KEY") "NEEDS KEY" else "FAIL"
+                        add("${key.uppercase()}: $tag — $msg")
+                    }
+                    if (autoResolved > 0) {
+                        add("Auto-resolved $autoResolved old alert(s) after passing health check.")
                     }
                 }.joinToString("\n")
                 _state.value = _state.value.copy(
                     isAiLoading = false,
                     aiSnapshot = _state.value.aiSnapshot?.copy(lastTestDetail = detail),
-                    statusMessage = "AI test finished.",
+                    statusMessage = if (autoResolved > 0) {
+                        "Health check done • $autoResolved alert(s) auto-resolved."
+                    } else {
+                        "AI health check finished."
+                    },
                 )
+                refreshAiManagement(silent = true)
+                refreshAdminSummary(silent = true)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isAiLoading = false,
@@ -888,6 +901,8 @@ object AdminMonitor {
                             inCooldown = o.optBoolean("inCooldown", false),
                             levelStatus = o.optString("levelStatus", "OK"),
                             lastError = o.optString("lastError"),
+                            bestFor = o.optString("bestFor"),
+                            taskHint = o.optString("taskHint"),
                         )
                     )
                 }
@@ -943,6 +958,52 @@ object AdminMonitor {
             }
         }
 
+        val healthSummaryObj = json.optJSONObject("healthSummary") ?: JSONObject()
+        val diagArr = healthSummaryObj.optJSONArray("diagnoses")
+        val diagnoses = buildList {
+            if (diagArr != null) {
+                for (i in 0 until diagArr.length()) {
+                    val o = diagArr.optJSONObject(i) ?: continue
+                    add(
+                        AiHealthDiagnosis(
+                            target = o.optString("target"),
+                            displayName = o.optString("displayName"),
+                            status = o.optString("status", "NEEDS_KEY"),
+                            detail = o.optString("detail"),
+                            fix = o.optString("fix"),
+                        )
+                    )
+                }
+            }
+        }
+        val healthSummary = AiOverallHealth(
+            overallHealthy = healthSummaryObj.optBoolean("overallHealthy", false),
+            workingCount = healthSummaryObj.optInt("workingCount", 0),
+            issueCount = healthSummaryObj.optInt("issueCount", 0),
+            needsKeyCount = healthSummaryObj.optInt("needsKeyCount", 0),
+            pausedCount = healthSummaryObj.optInt("pausedCount", 0),
+            summaryLine = healthSummaryObj.optString("summaryLine"),
+            diagnoses = diagnoses,
+        )
+
+        val elObj = json.optJSONObject("elevenLabs") ?: JSONObject()
+        val elevenLabs = ElevenLabsStatus(
+            configured = elObj.optBoolean("configured", false),
+            enabled = elObj.optBoolean("enabled", cfgObj.optBoolean("elevenLabsEnabled", true)),
+            voiceId = elObj.optString("voiceId"),
+            usedMonthChars = elObj.optInt("usedMonthChars", 0),
+            monthlyCharLimit = elObj.optInt("monthlyCharLimit", cfgObj.optInt("elevenLabsMonthlyCharLimit", 10_000)),
+            remainingChars = elObj.optInt("remainingChars", 10_000),
+            percentUsed = elObj.optInt("percentUsed", 0),
+            requests = elObj.optInt("requests", 0),
+            lastError = elObj.optString("lastError"),
+            levelStatus = elObj.optString("levelStatus", "NEEDS_KEY"),
+            statusLabel = elObj.optString("statusLabel", "NEEDS ELEVENLABS_API_KEY"),
+            bestFor = elObj.optString("bestFor", "Studio Hindi Voice"),
+            taskHint = elObj.optString("taskHint", "Strictly capped at 10,000 free chars/month; falls back to Android TTS."),
+            whenPaidStarts = elObj.optString("whenPaidStarts", "Locked FREE: stops at 10,000 chars/month so ₹0 is ever billed."),
+        )
+
         return AiManagementSnapshot(
             freeOnlyLock = json.optBoolean("freeOnlyLock", true),
             monthlyBudgetLimitInr = json.optInt("monthlyBudgetLimitInr", cfgObj.optInt("monthlyBudgetLimitInr", 0)),
@@ -964,6 +1025,8 @@ object AdminMonitor {
                 openRouterTextModel = cfgObj.optString("openRouterTextModel", "openrouter/free"),
                 openRouterVisionModel = cfgObj.optString("openRouterVisionModel", "nvidia/nemotron-3.5-super-vl:free"),
                 disabledModels = disabledModels,
+                elevenLabsEnabled = cfgObj.optBoolean("elevenLabsEnabled", true),
+                elevenLabsMonthlyCharLimit = cfgObj.optInt("elevenLabsMonthlyCharLimit", 10_000),
                 cacheEnabled = cfgObj.optBoolean("cacheEnabled", true),
                 crossCheckEnabled = cfgObj.optBoolean("crossCheckEnabled", false),
                 dailyUserLimit = cfgObj.optInt("dailyUserLimit", 40),
@@ -971,6 +1034,8 @@ object AdminMonitor {
                 monthlyBudgetLimitInr = cfgObj.optInt("monthlyBudgetLimitInr", 0),
                 budgetAlertPercent = cfgObj.optInt("budgetAlertPercent", 80),
             ),
+            healthSummary = healthSummary,
+            elevenLabs = elevenLabs,
             providers = providers,
             modelQuotas = modelQuotas,
             serviceMeters = serviceMeters,
@@ -1060,6 +1125,8 @@ object AdminMonitor {
                             appVersion = o.optString("appVersion"),
                             lastUserEmail = o.optString("lastUserEmail"),
                             resolved = o.optBoolean("resolved", false),
+                            resolvedAtMs = o.optLong("resolvedAtMs", 0L),
+                            resolvedReason = o.optString("resolvedReason"),
                         )
                     )
                 }

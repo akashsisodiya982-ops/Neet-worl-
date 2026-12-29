@@ -18,6 +18,7 @@
 const AI_CONFIG_KEY = "ai:config";
 const AI_STATS_KEY = "ai:stats";
 const AI_COOLDOWN_KEY = "ai:cooldowns";
+const AI_ELEVENLABS_QUOTA_KEY = "ai:elevenlabs:quota";
 const APP_CONFIG_KEY = "app:config";
 const AI_CACHE_PREFIX = "ai:cache:";
 const AI_USER_QUOTA_PREFIX = "ai:quota:";
@@ -38,6 +39,12 @@ const GITHUB_MODELS_ENDPOINT = "https://models.inference.ai.azure.com/chat/compl
 const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
 const GEMINI_OAI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const COHERE_ENDPOINT = "https://api.cohere.com/compatibility/v1/chat/completions";
+const ELEVENLABS_TTS_ENDPOINT = "https://api.elevenlabs.io/v1/text-to-speech/";
+const ELEVENLABS_USER_SUB_ENDPOINT = "https://api.elevenlabs.io/v1/user/subscription";
+const ELEVENLABS_FREE_MONTHLY_CHARS = 10_000;
+const ELEVENLABS_DEFAULT_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
+const ELEVENLABS_MAX_CHARS_PER_REQ = 1_200;
+const ELEVENLABS_TIMEOUT_MS = 12_000;
 
 const VALID_TASKS = new Set([
   "FAST",
@@ -540,6 +547,9 @@ function defaultConfig() {
     openRouterTextModel: "openrouter/free",
     openRouterVisionModel: "nvidia/nemotron-3.5-super-vl:free",
     disabledModels: [], // Individual model IDs paused by Admin (e.g. "groq:openai/gpt-oss-120b")
+    elevenLabsEnabled: true,
+    elevenLabsMonthlyCharLimit: ELEVENLABS_FREE_MONTHLY_CHARS,
+    elevenLabsVoiceId: ELEVENLABS_DEFAULT_VOICE_ID,
     cacheEnabled: true,
     crossCheckEnabled: false, // saves free quota; toggleable from Admin
     dailyUserLimit: DEFAULT_USER_DAILY_LIMIT,
@@ -571,14 +581,44 @@ function defaultStats() {
 }
 
 export async function handleAiRouter(request, env, ctx, path, helpers) {
-  const { jsonResponse, readBodyLimited, verifyFirebaseAdmin, recordAdminAlert } = helpers;
+  const {
+    jsonResponse,
+    readBodyLimited,
+    verifyFirebaseAdmin,
+    recordAdminAlert,
+    autoResolveAdminAlerts,
+  } = helpers;
 
   if (request.method === "GET" && path === "/app/config") {
     return handlePublicAppConfig(env, jsonResponse);
   }
 
+  if (request.method === "GET" && path === "/ai/models") {
+    return handlePublicAiModels(env, jsonResponse);
+  }
+
+  if (request.method === "POST" && path === "/ai/tts") {
+    return handleElevenLabsTts(
+      request,
+      env,
+      ctx,
+      jsonResponse,
+      readBodyLimited,
+      recordAdminAlert,
+      autoResolveAdminAlerts
+    );
+  }
+
   if (request.method === "POST" && path === "/ai/route") {
-    return handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimited, recordAdminAlert);
+    return handleRouteRequest(
+      request,
+      env,
+      ctx,
+      jsonResponse,
+      readBodyLimited,
+      recordAdminAlert,
+      autoResolveAdminAlerts
+    );
   }
 
   if (path.startsWith("/admin/app/")) {
@@ -608,7 +648,14 @@ export async function handleAiRouter(request, env, ctx, path, helpers) {
       return handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLimited);
     }
     if (request.method === "POST" && path === "/admin/ai/test") {
-      return handleAdminAiTest(request, env, jsonResponse, readBodyLimited);
+      return handleAdminAiTest(
+        request,
+        env,
+        ctx,
+        jsonResponse,
+        readBodyLimited,
+        autoResolveAdminAlerts
+      );
     }
     return jsonResponse({ ok: false, error: "Admin AI endpoint not found" }, 404);
   }
@@ -704,7 +751,15 @@ function safeOpenRouterModel(modelId) {
   return isAllowedFreeOpenRouterModel(modelId) ? modelId.trim() : "openrouter/free";
 }
 
-async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimited, recordAdminAlert) {
+async function handleRouteRequest(
+  request,
+  env,
+  ctx,
+  jsonResponse,
+  readBodyLimited,
+  recordAdminAlert,
+  autoResolveAdminAlerts
+) {
   if (!env || !env.SUBSCRIPTIONS) {
     return jsonResponse({ ok: false, error: "Storage unavailable", fallbackToClientGemini: true }, 500);
   }
@@ -730,6 +785,10 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
   const imageBase64 = typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "";
   const requireJson = body?.requireJson === true;
   const wantCrossCheck = body?.verifySecondModel === true;
+  const preferredProvider = String(body?.preferredProvider || "").trim().toLowerCase();
+  const preferredModel = String(body?.preferredModel || "").trim();
+  const testOnly = body?.testOnly === true;
+  const strictModel = body?.strictModel === true || testOnly;
 
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
     return jsonResponse({ ok: false, error: "Prompt must be between 1 and 8000 characters." }, 400);
@@ -759,8 +818,8 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
     );
   }
 
-  // Response cache lookup (skip for images or explicit cross-checks)
-  const cacheHash = !hasImage && config.cacheEnabled && !wantCrossCheck
+  // Response cache lookup (skip for images, manual tests, preferred single-model checks, or cross-checks)
+  const cacheHash = !hasImage && config.cacheEnabled && !wantCrossCheck && !testOnly && !preferredProvider
     ? await sha256Hex(`${taskType}|${language}|${requireJson ? "json" : "text"}|${normalizeForCache(prompt)}`)
     : null;
 
@@ -791,7 +850,67 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
   }
 
   const now = Date.now();
-  const chain = selectModelChain(taskType, config, hasImage);
+  let chain = selectModelChain(taskType, config, hasImage);
+
+  // Honor student's manual model selection (while keeping free-only lock & Admin pauses enforced)
+  if (preferredProvider && preferredModel && preferredProvider !== "auto") {
+    const prefKey = `${preferredProvider}:${preferredModel}`;
+    const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
+    const providerPaused =
+      (preferredProvider === "groq" && !config.groqEnabled) ||
+      (preferredProvider === "openrouter" && !config.openRouterEnabled);
+    const isOpenRouterPaid =
+      preferredProvider === "openrouter" && !isAllowedFreeOpenRouterModel(preferredModel);
+
+    if (isOpenRouterPaid) {
+      return jsonResponse(
+        {
+          ok: false,
+          blockedPaidModel: true,
+          userMessage: "Only free models are allowed (Free-Only Lock ON).",
+          estimatedCostInr: 0,
+        },
+        400
+      );
+    }
+    if (providerPaused || disabledSet.has(prefKey)) {
+      if (strictModel) {
+        return jsonResponse(
+          {
+            ok: false,
+            pausedByAdmin: true,
+            userMessage: "This AI model is paused by Admin right now. Please select another model or Auto.",
+            estimatedCostInr: 0,
+          },
+          200
+        );
+      }
+    } else if (getProviderEndpoint(preferredProvider)) {
+      const preferredCandidate = {
+        provider: preferredProvider,
+        model: preferredModel,
+        capability: testOnly ? "fast" : "selected",
+      };
+      if (strictModel) {
+        chain = [preferredCandidate];
+      } else {
+        chain = [
+          preferredCandidate,
+          ...chain.filter((c) => `${c.provider}:${c.model}` !== prefKey),
+        ];
+      }
+    } else if (strictModel) {
+      return jsonResponse(
+        {
+          ok: false,
+          userMessage: `Provider '${preferredProvider}' is not supported on the server router.`,
+          estimatedCostInr: 0,
+        },
+        200
+      );
+    }
+  }
+
   const attempts = [];
   let winner = null;
 
@@ -817,6 +936,7 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
       language,
       imageBase64: hasImage ? imageBase64 : "",
       requireJson,
+      maxTokensOverride: testOnly ? 80 : 0,
     });
 
     const pStat = stats.providers[candidate.provider] || {
@@ -923,15 +1043,21 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
       });
     }
 
+    const lastAttempt = attempts[0] || null;
+    const isSingleModelFailure = strictModel && preferredProvider && preferredModel;
     return jsonResponse(
       {
         ok: false,
-        allFreeExhausted: true,
-        fallbackToClientGemini: true,
+        allFreeExhausted: !isSingleModelFailure,
+        fallbackToClientGemini: !isSingleModelFailure,
         attemptsCount: attempts.length,
-        userMessage: anyConfigured
-          ? "Free AI server limits are temporarily reached. Switching to backup Gemini free tier — if needed, paid upgrade plans (~₹500–₹3,000/mo API budget) can be enabled by the admin."
-          : "Groq/OpenRouter free keys are not yet configured on the server. Using Firebase Gemini free tier.",
+        userMessage: isSingleModelFailure
+          ? lastAttempt?.skipped
+            ? `${preferredProvider}/${preferredModel}: ${lastAttempt.reason}`
+            : `${preferredProvider}/${preferredModel} failed: ${lastAttempt?.error || "Unavailable right now"}`
+          : anyConfigured
+            ? "Free AI server limits are temporarily reached. Switching to backup Gemini free tier — if needed, paid upgrade plans (~₹500–₹3,000/mo API budget) can be enabled by the admin."
+            : "Groq/OpenRouter free keys are not yet configured on the server. Using Firebase Gemini free tier.",
         estimatedCostInr: 0,
       },
       200
@@ -970,6 +1096,7 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
   }
 
   stats.successRequests += 1;
+  delete cooldowns[`${winner.provider}:${winner.model}`];
   await Promise.all([
     env.SUBSCRIPTIONS.put(AI_STATS_KEY, JSON.stringify(stats), { expirationTtl: QUOTA_TTL_SECONDS }),
     env.SUBSCRIPTIONS.put(AI_COOLDOWN_KEY, JSON.stringify(cooldowns), { expirationTtl: CACHE_TTL_SECONDS }),
@@ -981,6 +1108,18 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
         )
       : Promise.resolve(),
   ]);
+
+  if (typeof autoResolveAdminAlerts === "function") {
+    scheduleSave(
+      ctx,
+      autoResolveAdminAlerts(
+        env,
+        ["multi-ai router", `${winner.provider}:${winner.model}`, winner.provider],
+        `Auto-resolved: ${winner.provider} (${winner.model}) answered live in ${winner.latencyMs}ms.`,
+        { skipFeaturePrefixes: ["model free limit"] }
+      )
+    );
+  }
 
   return jsonResponse(
     {
@@ -999,7 +1138,16 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
   );
 }
 
-async function invokeFreeProvider({ candidate, env, prompt, systemPrompt, language, imageBase64, requireJson }) {
+async function invokeFreeProvider({
+  candidate,
+  env,
+  prompt,
+  systemPrompt,
+  language,
+  imageBase64,
+  requireJson,
+  maxTokensOverride = 0,
+}) {
   const start = Date.now();
   const isOpenRouter = candidate.provider === "openrouter";
 
@@ -1054,7 +1202,7 @@ async function invokeFreeProvider({ candidate, env, prompt, systemPrompt, langua
     model: candidate.model,
     messages,
     temperature: 0.3,
-    max_tokens: candidate.capability === "fast" ? 900 : 1400, // token-saving caps for free quotas
+    max_tokens: maxTokensOverride > 0 ? maxTokensOverride : candidate.capability === "fast" ? 900 : 1400,
     ...(requireJson && !isOpenRouter ? { response_format: { type: "json_object" } } : {}),
   };
 
@@ -1105,11 +1253,480 @@ async function invokeFreeProvider({ candidate, env, prompt, systemPrompt, langua
   }
 }
 
+function taskSuggestionForSpec(key, spec) {
+  const k = String(key || "").toLowerCase();
+  const cap = String(spec?.capability || "").toLowerCase();
+  if (k.includes("gpt-oss-120b") || k.includes("deepseek-r1")) {
+    return { bestFor: "Physics Numericals", taskHint: "Best for step-by-step formulas, derivations & hard traps" };
+  }
+  if (k.includes("nemotron-3.5-super-vl") || k.includes("llama-4-scout") || cap.includes("vision") || cap.includes("photo")) {
+    return { bestFor: "Photos & Diagrams", taskHint: "Best for reading question photos, NCERT pages & diagrams" };
+  }
+  if (k.includes("gemini-2.5-pro") || k.includes("nemotron-3-ultra")) {
+    return { bestFor: "Deep Concepts & 3D Lab", taskHint: "Best for deep NCERT explanations & tough NEET concepts" };
+  }
+  if (k.includes("gemini-2.5-flash")) {
+    return { bestFor: "All-Round + Virtual Lab", taskHint: "Best balanced pick for doubts, NCERT Hindi & 3D Virtual Lab" };
+  }
+  if (k.includes("qwen") || k.includes("gemma") || k.includes("mistral")) {
+    return { bestFor: "Hindi & Chemistry", taskHint: "Best for Chemistry reactions, Biology NCERT & Hindi/Hinglish" };
+  }
+  if (k.includes("gpt-oss-20b") || k.includes("lightning") || k.includes("cerebras")) {
+    return { bestFor: "Instant Fast Doubts", taskHint: "Fastest replies for short MCQs, definitions & quick revision" };
+  }
+  if (k.includes("cohere")) {
+    return { bestFor: "NCERT Grounding", taskHint: "Great for structured NCERT revision summaries & RAG" };
+  }
+  if (k.includes("openrouter/free")) {
+    return { bestFor: "Auto Free Backup", taskHint: "Automatically picks whichever :free model is online & fastest" };
+  }
+  return { bestFor: "General NEET Study", taskHint: spec?.capability || "Balanced tutoring & NCERT Q&A" };
+}
+
+function monthKeyNow() {
+  return dayKeyNow().slice(0, 7);
+}
+
+async function loadElevenLabsQuota(kv) {
+  const month = monthKeyNow();
+  const base = { month, usedChars: 0, requests: 0, lastError: "", updatedAtMs: 0 };
+  if (!kv) return base;
+  const stored = (await kv.get(AI_ELEVENLABS_QUOTA_KEY, "json")) || {};
+  if (stored.month !== month) return base;
+  return {
+    month,
+    usedChars: Math.max(0, Number(stored.usedChars || 0)),
+    requests: Math.max(0, Number(stored.requests || 0)),
+    lastError: String(stored.lastError || ""),
+    updatedAtMs: Number(stored.updatedAtMs || 0),
+  };
+}
+
+function buildElevenLabsStatus(env, config, elQuota) {
+  const configured = Boolean(env && env.ELEVENLABS_API_KEY);
+  const enabled = config.elevenLabsEnabled !== false;
+  const limitRaw = Number(config.elevenLabsMonthlyCharLimit);
+  const monthlyCharLimit = Number.isFinite(limitRaw)
+    ? Math.max(0, Math.min(ELEVENLABS_FREE_MONTHLY_CHARS, Math.round(limitRaw)))
+    : ELEVENLABS_FREE_MONTHLY_CHARS;
+  const usedMonthChars = Math.max(0, Number(elQuota.usedChars || 0));
+  const remainingChars = Math.max(0, monthlyCharLimit - usedMonthChars);
+  const percentUsed =
+    monthlyCharLimit > 0 ? Math.min(100, Math.round((usedMonthChars * 100) / monthlyCharLimit)) : 100;
+  const alertThreshold = Number(config.budgetAlertPercent || 80);
+
+  let levelStatus = "OK";
+  let statusLabel = "ACTIVE (FREE)";
+  if (!configured) {
+    levelStatus = "NEEDS_KEY";
+    statusLabel = "NEEDS ELEVENLABS_API_KEY";
+  } else if (!enabled) {
+    levelStatus = "PAUSED";
+    statusLabel = "PAUSED BY ADMIN";
+  } else if (remainingChars <= 0 || monthlyCharLimit === 0) {
+    levelStatus = "EXHAUSTED";
+    statusLabel = "FREE LIMIT HIT (DEVICE TTS)";
+  } else if (percentUsed >= alertThreshold) {
+    levelStatus = "NEAR_LIMIT";
+    statusLabel = "NEAR FREE LIMIT";
+  }
+
+  return {
+    configured,
+    enabled,
+    voiceId: String(config.elevenLabsVoiceId || ELEVENLABS_DEFAULT_VOICE_ID),
+    usedMonthChars,
+    monthlyCharLimit,
+    remainingChars,
+    percentUsed,
+    requests: Number(elQuota.requests || 0),
+    lastError: String(elQuota.lastError || ""),
+    levelStatus,
+    statusLabel,
+    bestFor: "Studio Hindi Voice",
+    taskHint: "Natural professor voice strictly capped at 10,000 free chars/month; falls back to free Android TTS.",
+    whenPaidStarts: "Locked FREE: auto-stops at 10,000 chars/month so ₹0 is ever billed.",
+  };
+}
+
+async function handlePublicAiModels(env, jsonResponse) {
+  const kv = env && env.SUBSCRIPTIONS;
+  const [config, stats, cooldowns, elQuota] = await Promise.all([
+    kv ? loadConfig(kv) : defaultConfig(),
+    kv ? loadStats(kv) : defaultStats(),
+    kv ? loadCooldowns(kv) : {},
+    loadElevenLabsQuota(kv),
+  ]);
+  const now = Date.now();
+  const today = dayKeyNow();
+  const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
+
+  const models = Object.entries(MODEL_QUOTA_SPECS).map(([key, spec]) => {
+    const rawStat = (stats.models && stats.models[key]) || {};
+    const usedToday = rawStat.day === today ? Number(rawStat.dayCount || 0) : 0;
+    const remainingToday = Math.max(0, spec.dailyFreeLimit - usedToday);
+    const configured = Boolean(getProviderApiKey(env, spec.provider));
+    const providerEnabled =
+      spec.provider === "groq"
+        ? config.groqEnabled
+        : spec.provider === "openrouter"
+          ? config.openRouterEnabled
+          : true;
+    const enabled = providerEnabled && !disabledSet.has(key);
+    const inCooldown = Number(cooldowns[key] || 0) > now;
+    const hint = taskSuggestionForSpec(key, spec);
+
+    let statusLabel = "READY";
+    if (!configured) statusLabel = "NEEDS KEY";
+    else if (!enabled) statusLabel = "PAUSED";
+    else if (inCooldown || remainingToday <= 0) statusLabel = "LIMIT WAIT";
+
+    return {
+      id: key,
+      provider: spec.provider,
+      model: spec.model,
+      displayName: spec.displayName,
+      bestFor: hint.bestFor,
+      taskHint: hint.taskHint,
+      configured,
+      enabled,
+      inCooldown,
+      remainingToday,
+      dailyFreeLimit: spec.dailyFreeLimit,
+      statusLabel,
+    };
+  });
+
+  const elStatus = buildElevenLabsStatus(env, config, elQuota);
+  return jsonResponse(
+    {
+      ok: true,
+      freeOnlyLock: true,
+      models,
+      elevenLabs: {
+        configured: elStatus.configured,
+        enabled: elStatus.enabled,
+        remainingChars: elStatus.remainingChars,
+        monthlyCharLimit: elStatus.monthlyCharLimit,
+        statusLabel: elStatus.statusLabel,
+        bestFor: elStatus.bestFor,
+      },
+    },
+    200
+  );
+}
+
+async function handleElevenLabsTts(
+  request,
+  env,
+  ctx,
+  jsonResponse,
+  readBodyLimited,
+  recordAdminAlert,
+  autoResolveAdminAlerts
+) {
+  if (!env || !env.SUBSCRIPTIONS) {
+    return jsonResponse({ ok: false, fallbackToDeviceTts: true, reason: "Storage unavailable. Using device voice." }, 200);
+  }
+  const raw = await readBodyLimited(request, 8192);
+  if (raw === null) {
+    return jsonResponse({ ok: false, fallbackToDeviceTts: true, reason: "Voice text too long." }, 413);
+  }
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ ok: false, fallbackToDeviceTts: true, reason: "Invalid JSON." }, 400);
+  }
+
+  const text = String(body?.text || "").replace(/\s+/g, " ").trim().slice(0, ELEVENLABS_MAX_CHARS_PER_REQ);
+  if (!text) {
+    return jsonResponse({ ok: false, fallbackToDeviceTts: true, reason: "Empty text." }, 400);
+  }
+
+  const [config, elQuota] = await Promise.all([
+    loadConfig(env.SUBSCRIPTIONS),
+    loadElevenLabsQuota(env.SUBSCRIPTIONS),
+  ]);
+  const status = buildElevenLabsStatus(env, config, elQuota);
+
+  if (!status.enabled) {
+    return jsonResponse(
+      {
+        ok: false,
+        fallbackToDeviceTts: true,
+        pausedByAdmin: true,
+        reason: "ElevenLabs voice is turned OFF by Admin. Using free device voice.",
+        usedMonthChars: status.usedMonthChars,
+        monthlyCharLimit: status.monthlyCharLimit,
+        remainingChars: status.remainingChars,
+      },
+      200
+    );
+  }
+  if (!status.configured) {
+    return jsonResponse(
+      {
+        ok: false,
+        fallbackToDeviceTts: true,
+        needsKey: true,
+        reason: "ELEVENLABS_API_KEY not added in Cloudflare Worker Secrets yet. Using free device voice.",
+        usedMonthChars: status.usedMonthChars,
+        monthlyCharLimit: status.monthlyCharLimit,
+        remainingChars: status.remainingChars,
+      },
+      200
+    );
+  }
+  if (status.usedMonthChars + text.length > status.monthlyCharLimit) {
+    if (typeof recordAdminAlert === "function") {
+      scheduleSave(
+        ctx,
+        recordAdminAlert(env, ctx, {
+          feature: "ElevenLabs Voice",
+          severity: "WARNING",
+          message: `ElevenLabs free monthly cap reached (${status.usedMonthChars}/${status.monthlyCharLimit} chars). Auto-switched students to free Android TTS.`,
+        })
+      );
+    }
+    return jsonResponse(
+      {
+        ok: false,
+        fallbackToDeviceTts: true,
+        limitHit: true,
+        reason: `Free monthly ElevenLabs limit (${status.monthlyCharLimit} chars) reached. Switched to free device voice.`,
+        usedMonthChars: status.usedMonthChars,
+        monthlyCharLimit: status.monthlyCharLimit,
+        remainingChars: status.remainingChars,
+      },
+      200
+    );
+  }
+
+  const voiceId = /^[A-Za-z0-9]{8,40}$/.test(status.voiceId) ? status.voiceId : ELEVENLABS_DEFAULT_VOICE_ID;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ELEVENLABS_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(`${ELEVENLABS_TTS_ENDPOINT}${voiceId}`, {
+      method: "POST",
+      headers: {
+        "xi-api-key": env.ELEVENLABS_API_KEY,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+      },
+      body: JSON.stringify({
+        text,
+        model_id: "eleven_multilingual_v2",
+        voice_settings: { stability: 0.45, similarity_boost: 0.72 },
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      const errText = (await res.text()).slice(0, 220);
+      const nextQuota = {
+        ...elQuota,
+        lastError: `HTTP ${res.status}: ${errText}`,
+        updatedAtMs: Date.now(),
+      };
+      scheduleSave(
+        ctx,
+        env.SUBSCRIPTIONS.put(AI_ELEVENLABS_QUOTA_KEY, JSON.stringify(nextQuota), { expirationTtl: QUOTA_TTL_SECONDS })
+      );
+      if ((res.status === 401 || res.status === 402 || res.status === 429) && typeof recordAdminAlert === "function") {
+        scheduleSave(
+          ctx,
+          recordAdminAlert(env, ctx, {
+            feature: "ElevenLabs Voice",
+            severity: res.status === 401 ? "ERROR" : "WARNING",
+            message: `ElevenLabs returned HTTP ${res.status}. Switched to free device voice. ${errText.slice(0, 120)}`,
+          })
+        );
+      }
+      return jsonResponse(
+        {
+          ok: false,
+          fallbackToDeviceTts: true,
+          reason: `ElevenLabs unavailable (HTTP ${res.status}). Using free device voice.`,
+        },
+        200
+      );
+    }
+
+    const audioBytes = await res.arrayBuffer();
+    const updatedUsed = elQuota.usedChars + text.length;
+    const nextQuota = {
+      month: monthKeyNow(),
+      usedChars: updatedUsed,
+      requests: elQuota.requests + 1,
+      lastError: "",
+      updatedAtMs: Date.now(),
+    };
+    await env.SUBSCRIPTIONS.put(AI_ELEVENLABS_QUOTA_KEY, JSON.stringify(nextQuota), {
+      expirationTtl: QUOTA_TTL_SECONDS,
+    });
+
+    if (typeof autoResolveAdminAlerts === "function") {
+      scheduleSave(
+        ctx,
+        autoResolveAdminAlerts(env, ["elevenlabs"], "Auto-resolved: ElevenLabs TTS succeeded within free tier.")
+      );
+    }
+
+    return new Response(audioBytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "no-store",
+        "X-ElevenLabs-Used-Chars": String(updatedUsed),
+        "X-ElevenLabs-Remaining-Chars": String(Math.max(0, status.monthlyCharLimit - updatedUsed)),
+        "X-ElevenLabs-Monthly-Limit": String(status.monthlyCharLimit),
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  } catch (err) {
+    const msg = err?.name === "AbortError" ? "ElevenLabs timed out" : String(err?.message || "Network error");
+    const nextQuota = { ...elQuota, lastError: msg.slice(0, 180), updatedAtMs: Date.now() };
+    scheduleSave(
+      ctx,
+      env.SUBSCRIPTIONS.put(AI_ELEVENLABS_QUOTA_KEY, JSON.stringify(nextQuota), { expirationTtl: QUOTA_TTL_SECONDS })
+    );
+    return jsonResponse(
+      { ok: false, fallbackToDeviceTts: true, reason: `${msg}. Using free device voice.` },
+      200
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
+  const diagnoses = [
+    {
+      target: "gemini_firebase",
+      displayName: "Gemini (Firebase Client SDK)",
+      status: "HEALTHY",
+      detail: "Primary on-app free tier active via App Check.",
+      fix: "",
+    },
+  ];
+
+  const providerLabels = [
+    { id: "groq", name: "Groq Free LPU", secret: "GROQ_API_KEY" },
+    { id: "openrouter", name: "OpenRouter (:free)", secret: "OPENROUTER_API_KEY" },
+    { id: "gemini", name: "Gemini REST API", secret: "GEMINI_API_KEY" },
+    { id: "cerebras", name: "Cerebras Free", secret: "CEREBRAS_API_KEY" },
+    { id: "github", name: "GitHub Models", secret: "GITHUB_MODELS_TOKEN" },
+    { id: "mistral", name: "Mistral Experiment", secret: "MISTRAL_API_KEY" },
+    { id: "nvidia", name: "NVIDIA NIM Trial", secret: "NVIDIA_API_KEY" },
+    { id: "cohere", name: "Cohere Trial", secret: "COHERE_API_KEY" },
+  ];
+
+  for (const p of providerLabels) {
+    const pModels = modelQuotas.filter((m) => m.provider === p.id);
+    const hasKey = Boolean(getProviderApiKey(env, p.id));
+    const masterEnabled =
+      p.id === "groq" ? config.groqEnabled : p.id === "openrouter" ? config.openRouterEnabled : true;
+    const anyCooldown = pModels.some((m) => m.inCooldown);
+    const anyLimitHit = pModels.some((m) => m.percentUsed >= 100);
+    const anyErr = pModels.find((m) => m.lastError);
+    const anyEnabled = pModels.some((m) => m.enabled);
+
+    if (!hasKey) {
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "NEEDS_KEY",
+        detail: `Secret ${p.secret} not configured in Cloudflare Workers.`,
+        fix: `Add ${p.secret} in Cloudflare Worker Secrets (optional free backup).`,
+      });
+    } else if (!masterEnabled || !anyEnabled) {
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "PAUSED",
+        detail: "Manually turned OFF in Admin AI Center.",
+        fix: "Toggle ON when you want students to use it again.",
+      });
+    } else if (anyLimitHit) {
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "LIMIT_HIT",
+        detail: "One or more models reached daily free limit.",
+        fix: "Wait for UTC daily reset or switch primary model.",
+      });
+    } else if (anyCooldown) {
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "COOLDOWN",
+        detail: anyErr ? `Rate-limited: ${anyErr.lastError.slice(0, 90)}` : "Temporary cooldown after 429/error.",
+        fix: "Tap 'Check All AI' after reset to verify & auto-clear alert.",
+      });
+    } else if (anyErr && anyErr.lastError) {
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "ERROR",
+        detail: anyErr.lastError.slice(0, 120),
+        fix: "Tap 'Check All AI' or check API key validity in Cloudflare.",
+      });
+    } else {
+      const totalLeft = pModels.reduce((sum, m) => sum + Number(m.remainingToday || 0), 0);
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "HEALTHY",
+        detail: `Active & ready • ${totalLeft} free req left today across ${pModels.length} model(s).`,
+        fix: "",
+      });
+    }
+  }
+
+  // ElevenLabs Free Voice entry
+  diagnoses.push({
+    target: "elevenlabs",
+    displayName: "ElevenLabs Free Voice",
+    status: elStatus.levelStatus === "OK" ? "HEALTHY" : elStatus.levelStatus === "EXHAUSTED" ? "LIMIT_HIT" : elStatus.levelStatus === "NEAR_LIMIT" ? "HEALTHY" : elStatus.levelStatus,
+    detail: elStatus.configured
+      ? `${elStatus.usedMonthChars}/${elStatus.monthlyCharLimit} chars used • ${elStatus.remainingChars} left this month.`
+      : "ELEVENLABS_API_KEY missing (using unlimited free Android TTS).",
+    fix: elStatus.configured
+      ? elStatus.levelStatus === "EXHAUSTED"
+        ? "Monthly free cap hit — waits until next month (₹0 safe)."
+        : ""
+      : "Add ELEVENLABS_API_KEY in Cloudflare Worker Secrets for studio voice.",
+  });
+
+  const workingCount = diagnoses.filter((d) => d.status === "HEALTHY").length;
+  const issueCount = diagnoses.filter((d) => d.status === "ERROR" || d.status === "COOLDOWN" || d.status === "LIMIT_HIT").length;
+  const needsKeyCount = diagnoses.filter((d) => d.status === "NEEDS_KEY").length;
+  const pausedCount = diagnoses.filter((d) => d.status === "PAUSED").length;
+  const overallHealthy = issueCount === 0 && workingCount >= 1;
+
+  const summaryLine = issueCount > 0
+    ? `${issueCount} AI service(s) stuck/limited • ${workingCount} working • ${needsKeyCount} optional key(s) missing`
+    : `${workingCount} AI service(s) healthy • ${pausedCount} paused • ${needsKeyCount} optional key(s) missing`;
+
+  return {
+    overallHealthy,
+    workingCount,
+    issueCount,
+    needsKeyCount,
+    pausedCount,
+    summaryLine,
+    diagnoses,
+  };
+}
+
 async function handleAdminAiStatus(env, jsonResponse) {
-  const [config, stats, cooldowns] = await Promise.all([
+  const [config, stats, cooldowns, elQuota] = await Promise.all([
     loadConfig(env.SUBSCRIPTIONS),
     loadStats(env.SUBSCRIPTIONS),
     loadCooldowns(env.SUBSCRIPTIONS),
+    loadElevenLabsQuota(env.SUBSCRIPTIONS),
   ]);
   const now = Date.now();
   const activeCooldowns = {};
@@ -1122,6 +1739,7 @@ async function handleAdminAiStatus(env, jsonResponse) {
   const groqHasKey = Boolean(env && env.GROQ_API_KEY);
   const openRouterHasKey = Boolean(env && env.OPENROUTER_API_KEY);
   const workersAiBound = Boolean(env && env.AI);
+  const elevenLabs = buildElevenLabsStatus(env, config, elQuota);
 
   const providers = [
     {
@@ -1186,12 +1804,16 @@ async function handleAdminAiStatus(env, jsonResponse) {
     else if (inCooldown || percentUsed >= 100) levelStatus = "EXHAUSTED";
     else if (percentUsed >= alertThreshold) levelStatus = "NEAR_LIMIT";
 
+    const hint = taskSuggestionForSpec(key, spec);
+
     return {
       key,
       provider: spec.provider,
       model: spec.model,
       displayName: spec.displayName,
       capability: spec.capability,
+      bestFor: hint.bestFor,
+      taskHint: hint.taskHint,
       configured: providerConfigured,
       enabled: modelEnabled && providerEnabled,
       isActivePrimary,
@@ -1236,6 +1858,8 @@ async function handleAdminAiStatus(env, jsonResponse) {
     };
   });
 
+  const healthSummary = buildAiHealthSummary(env, config, modelQuotas, elevenLabs);
+
   return jsonResponse(
     {
       ok: true,
@@ -1252,6 +1876,8 @@ async function handleAdminAiStatus(env, jsonResponse) {
         todayRequests: stats.todayRequests,
         updatedAtMs: stats.updatedAtMs,
       },
+      healthSummary,
+      elevenLabs,
       providers,
       modelQuotas,
       serviceMeters,
@@ -1307,6 +1933,14 @@ async function handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLim
 
   if (typeof body.groqEnabled === "boolean") next.groqEnabled = body.groqEnabled;
   if (typeof body.openRouterEnabled === "boolean") next.openRouterEnabled = body.openRouterEnabled;
+  if (typeof body.elevenLabsEnabled === "boolean") next.elevenLabsEnabled = body.elevenLabsEnabled;
+  if (Number.isFinite(body.elevenLabsMonthlyCharLimit)) {
+    // Hard free-tier lock: clamp strictly between 0 and 10,000 chars/month
+    next.elevenLabsMonthlyCharLimit = Math.max(0, Math.min(ELEVENLABS_FREE_MONTHLY_CHARS, Math.round(body.elevenLabsMonthlyCharLimit)));
+  }
+  if (typeof body.elevenLabsVoiceId === "string" && /^[A-Za-z0-9]{8,40}$/.test(body.elevenLabsVoiceId.trim())) {
+    next.elevenLabsVoiceId = body.elevenLabsVoiceId.trim();
+  }
   if (typeof body.cacheEnabled === "boolean") next.cacheEnabled = body.cacheEnabled;
   if (typeof body.crossCheckEnabled === "boolean") next.crossCheckEnabled = body.crossCheckEnabled;
 
@@ -1354,13 +1988,17 @@ async function handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLim
   }
   if (typeof body.toggleModelKey === "string" && typeof body.toggleModelEnabled === "boolean") {
     const key = body.toggleModelKey.trim();
-    const set = new Set(Array.isArray(current.disabledModels) ? current.disabledModels : []);
-    if (body.toggleModelEnabled) {
-      set.delete(key);
+    if (key === "elevenlabs:voice") {
+      next.elevenLabsEnabled = body.toggleModelEnabled;
     } else {
-      set.add(key);
+      const set = new Set(Array.isArray(current.disabledModels) ? current.disabledModels : []);
+      if (body.toggleModelEnabled) {
+        set.delete(key);
+      } else {
+        set.add(key);
+      }
+      next.disabledModels = Array.from(set).slice(0, 40);
     }
-    next.disabledModels = Array.from(set).slice(0, 40);
   }
   if (Array.isArray(body.disabledModels)) {
     next.disabledModels = body.disabledModels
@@ -1373,7 +2011,7 @@ async function handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLim
   return jsonResponse({ ok: true, config: next }, 200);
 }
 
-async function handleAdminAiTest(request, env, jsonResponse, readBodyLimited) {
+async function handleAdminAiTest(request, env, ctx, jsonResponse, readBodyLimited, autoResolveAdminAlerts) {
   const raw = await readBodyLimited(request, 2048);
   let body = {};
   try {
@@ -1382,48 +2020,138 @@ async function handleAdminAiTest(request, env, jsonResponse, readBodyLimited) {
     body = {};
   }
   const target = String(body?.provider || "all").toLowerCase();
-  const config = await loadConfig(env.SUBSCRIPTIONS);
+  const [config, stats, cooldowns] = await Promise.all([
+    loadConfig(env.SUBSCRIPTIONS),
+    loadStats(env.SUBSCRIPTIONS),
+    loadCooldowns(env.SUBSCRIPTIONS),
+  ]);
   const results = {};
+  const resolvedTerms = [];
+  let stateDirty = false;
+  let cdDirty = false;
 
-  if (target === "all" || target === "groq") {
-    if (!env.GROQ_API_KEY) {
-      results.groq = { ok: false, detail: "GROQ_API_KEY not set in Cloudflare Worker Secrets." };
-    } else {
-      const r = await invokeFreeProvider({
-        candidate: { provider: "groq", model: config.groqFastModel, capability: "fast" },
-        env,
-        prompt: "Reply with exact word: OK",
-        systemPrompt: "Ping test. Respond with OK only.",
-        language: "ENGLISH",
-        imageBase64: "",
-        requireJson: false,
-      });
-      results.groq = { ok: r.ok, latencyMs: r.latencyMs, detail: r.ok ? `OK (${config.groqFastModel}, ${r.latencyMs}ms)` : r.error };
+  const probeTargets = [
+    { id: "groq", model: config.groqFastModel, secret: "GROQ_API_KEY" },
+    { id: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), secret: "OPENROUTER_API_KEY" },
+    { id: "gemini", model: "gemini-2.5-flash", secret: "GEMINI_API_KEY" },
+    { id: "cerebras", model: "llama-3.3-70b", secret: "CEREBRAS_API_KEY" },
+    { id: "github", model: "gpt-4o-mini", secret: "GITHUB_MODELS_TOKEN" },
+    { id: "mistral", model: "mistral-small-latest", secret: "MISTRAL_API_KEY" },
+    { id: "nvidia", model: "meta/llama-3.1-70b-instruct", secret: "NVIDIA_API_KEY" },
+    { id: "cohere", model: "command-a-03-2025", secret: "COHERE_API_KEY" },
+  ];
+
+  for (const pt of probeTargets) {
+    if (target !== "all" && target !== pt.id) continue;
+    const apiKey = getProviderApiKey(env, pt.id);
+    if (!apiKey) {
+      results[pt.id] = { ok: false, status: "NEEDS_KEY", detail: `${pt.secret} not set in Cloudflare Worker Secrets.` };
+      continue;
+    }
+    const r = await invokeFreeProvider({
+      candidate: { provider: pt.id, model: pt.model, capability: "fast" },
+      env,
+      prompt: "Reply with exact word: OK",
+      systemPrompt: "Ping test. Respond with OK only.",
+      language: "ENGLISH",
+      imageBase64: "",
+      requireJson: false,
+      maxTokensOverride: 16,
+    });
+    results[pt.id] = {
+      ok: r.ok,
+      status: r.ok ? "HEALTHY" : "ERROR",
+      latencyMs: r.latencyMs,
+      detail: r.ok ? `OK (${pt.model}, ${r.latencyMs}ms)` : r.error,
+    };
+    if (r.ok) {
+      resolvedTerms.push(pt.id, `${pt.id}:${pt.model}`);
+      for (const cdKey of Object.keys(cooldowns)) {
+        if (cdKey.startsWith(`${pt.id}:`)) {
+          delete cooldowns[cdKey];
+          cdDirty = true;
+        }
+      }
+      if (stats.providers[pt.id]?.lastError) {
+        stats.providers[pt.id].lastError = "";
+        stateDirty = true;
+      }
+      for (const [mKey, mVal] of Object.entries(stats.models || {})) {
+        if (mKey.startsWith(`${pt.id}:`) && mVal && mVal.lastError) {
+          mVal.lastError = "";
+          stateDirty = true;
+        }
+      }
     }
   }
 
-  if (target === "all" || target === "openrouter") {
-    if (!env.OPENROUTER_API_KEY) {
-      results.openrouter = { ok: false, detail: "OPENROUTER_API_KEY not set in Cloudflare Worker Secrets." };
+  // Zero-cost ElevenLabs subscription check (does NOT spend TTS characters!)
+  if (target === "all" || target === "elevenlabs") {
+    if (!env.ELEVENLABS_API_KEY) {
+      results.elevenlabs = { ok: false, status: "NEEDS_KEY", detail: "ELEVENLABS_API_KEY not set in Cloudflare Worker Secrets." };
     } else {
-      const r = await invokeFreeProvider({
-        candidate: { provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" },
-        env,
-        prompt: "Reply with exact word: OK",
-        systemPrompt: "Ping test. Respond with OK only.",
-        language: "ENGLISH",
-        imageBase64: "",
-        requireJson: false,
-      });
-      results.openrouter = {
-        ok: r.ok,
-        latencyMs: r.latencyMs,
-        detail: r.ok ? `OK (${config.openRouterTextModel}, ${r.latencyMs}ms)` : r.error,
-      };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(ELEVENLABS_USER_SUB_ENDPOINT, {
+          method: "GET",
+          headers: { "xi-api-key": env.ELEVENLABS_API_KEY, Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const used = Math.max(0, Number(data?.character_count || 0));
+          const apiLimit = Number(data?.character_limit || ELEVENLABS_FREE_MONTHLY_CHARS);
+          const cappedLimit = Math.min(ELEVENLABS_FREE_MONTHLY_CHARS, Math.max(0, apiLimit));
+          const elQuota = await loadElevenLabsQuota(env.SUBSCRIPTIONS);
+          const syncedQuota = {
+            ...elQuota,
+            month: monthKeyNow(),
+            usedChars: Math.max(elQuota.usedChars, used),
+            lastError: "",
+            updatedAtMs: Date.now(),
+          };
+          await env.SUBSCRIPTIONS.put(AI_ELEVENLABS_QUOTA_KEY, JSON.stringify(syncedQuota), {
+            expirationTtl: QUOTA_TTL_SECONDS,
+          });
+          results.elevenlabs = {
+            ok: true,
+            status: syncedQuota.usedChars >= cappedLimit ? "LIMIT_HIT" : "HEALTHY",
+            detail: `OK • ${syncedQuota.usedChars}/${cappedLimit} free chars used (${Math.max(0, cappedLimit - syncedQuota.usedChars)} left)`,
+          };
+          resolvedTerms.push("elevenlabs");
+        } else {
+          const errText = (await res.text()).slice(0, 140);
+          results.elevenlabs = { ok: false, status: "ERROR", detail: `HTTP ${res.status}: ${errText}` };
+        }
+      } catch (err) {
+        results.elevenlabs = { ok: false, status: "ERROR", detail: String(err?.message || "ElevenLabs network error") };
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
 
-  return jsonResponse({ ok: true, results, testedAtMs: Date.now() }, 200);
+  if (stateDirty) {
+    await env.SUBSCRIPTIONS.put(AI_STATS_KEY, JSON.stringify(stats), { expirationTtl: QUOTA_TTL_SECONDS });
+  }
+  if (cdDirty) {
+    await env.SUBSCRIPTIONS.put(AI_COOLDOWN_KEY, JSON.stringify(cooldowns), { expirationTtl: CACHE_TTL_SECONDS });
+  }
+
+  let autoResolvedCount = 0;
+  if (resolvedTerms.length > 0 && typeof autoResolveAdminAlerts === "function") {
+    const anyLlmHealthy = Object.entries(results).some(([k, v]) => k !== "elevenlabs" && v && v.ok);
+    if (anyLlmHealthy) resolvedTerms.push("multi-ai router");
+    autoResolvedCount = await autoResolveAdminAlerts(
+      env,
+      resolvedTerms,
+      "Auto-resolved after live AI Health Check passed.",
+      { skipFeaturePrefixes: ["model free limit"] }
+    );
+  }
+
+  return jsonResponse({ ok: true, results, autoResolvedCount, testedAtMs: Date.now() }, 200);
 }
 
 async function checkAndConsumeQuota(kv, key, config) {

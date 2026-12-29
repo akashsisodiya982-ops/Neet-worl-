@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -84,7 +85,10 @@ import com.example.data.NeetSyllabus
 import com.example.data.SessionMessage
 import com.example.data.StudySession
 import com.example.data.TeachingLanguage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.MultiAiRouterClient
 import com.example.ui.components.AiErrorBanner
+import com.example.ui.components.AiModelSelectorSheet
 import com.example.ui.components.FormattedProfessorText
 import com.example.ui.components.MentorNcertConnectSheet
 import com.example.util.loadScaledBitmap
@@ -122,6 +126,12 @@ fun MentorChatScreen(
     var attachedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showSessionsSheet by remember { mutableStateOf(false) }
     var showNcertSheet by remember { mutableStateOf(false) }
+    var showAiModelSheet by remember { mutableStateOf(false) }
+    val selectedModelId by MultiAiRouterClient.selectedModelId.collectAsStateWithLifecycle()
+
+    LaunchedEffect(context) {
+        MultiAiRouterClient.ensurePrefsLoaded(context)
+    }
 
     val listState = rememberLazyListState()
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -400,6 +410,53 @@ fun MentorChatScreen(
                             )
                         }
                     }
+
+                    // Student AI Model Selector Chip (manual pick + live test)
+                    Surface(
+                        onClick = { showAiModelSheet = true },
+                        shape = RoundedCornerShape(50),
+                        color = if (selectedModelId != "auto") {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selectedModelId != "auto") {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("mentor_ai_model_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Choose and test AI model",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = MultiAiRouterClient.selectedModelShortLabel(selectedModelId),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selectedModelId != "auto") {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
 
                 if (mentorNcertContext.isActive && !isBusy) {
@@ -632,6 +689,16 @@ fun MentorChatScreen(
             onUpdateTopic = onUpdateNcertTopic,
             onClearContext = onClearNcertContext,
             onShowMessage = onShowMessage,
+        )
+    }
+
+    if (showAiModelSheet) {
+        AiModelSelectorSheet(
+            onDismiss = { showAiModelSheet = false },
+            onModelSelected = { id ->
+                val label = MultiAiRouterClient.selectedModelShortLabel(id)
+                onShowMessage("AI Model set to: $label")
+            },
         )
     }
 }

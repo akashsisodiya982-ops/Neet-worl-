@@ -20,6 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
@@ -43,8 +47,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.admin.AdminUiState
+import com.example.admin.AiHealthDiagnosis
 import com.example.admin.AiModelQuotaStatus
+import com.example.admin.AiOverallHealth
 import com.example.admin.AiProviderStatus
+import com.example.admin.ElevenLabsStatus
 import com.example.admin.FreeServiceMeter
 import com.example.admin.PaidUpgradeItem
 import com.example.data.MultiAiRouterClient
@@ -143,6 +150,30 @@ fun LazyListScope.aiManagementContent(
                 Text("Test Free Keys")
             }
         }
+    }
+
+    if (snap != null && snap.healthSummary.diagnoses.isNotEmpty()) {
+        item(key = "ai_health_summary_card") {
+            AiHealthSummaryCard(
+                health = snap.healthSummary,
+                isLoading = state.isAiLoading,
+                onCheckAll = { onTestAi("all") },
+                onCheckTarget = { onTestAi(it) },
+            )
+        }
+    }
+
+    // ElevenLabs Free-Tier Voice Control Card (Hard 10,000 chars/month cap + ON/OFF toggle)
+    item(key = "elevenlabs_free_card") {
+        val el = snap?.elevenLabs ?: ElevenLabsStatus()
+        ElevenLabsFreeControlCard(
+            status = el,
+            isMutating = state.isMutating,
+            isLoading = state.isAiLoading,
+            onToggle = { enabled -> onUpdateAiConfig(mapOf("elevenLabsEnabled" to enabled)) },
+            onTest = { onTestAi("elevenlabs") },
+            onOpenConsole = { onOpenUrl("https://elevenlabs.io/app/subscription") },
+        )
     }
 
     if (!snap?.lastTestDetail.isNullOrBlank()) {
@@ -458,6 +489,21 @@ private fun ModelQuotaLevelCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (quota.bestFor.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        ) {
+                            Text(
+                                text = "Best for: ${quota.bestFor}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
                 Switch(
                     checked = quota.enabled,
@@ -683,3 +729,231 @@ private fun PaidUpgradeCard(item: PaidUpgradeItem, onOpenUrl: (String) -> Unit) 
         }
     }
 }
+
+@Composable
+private fun AiHealthSummaryCard(
+    health: AiOverallHealth,
+    isLoading: Boolean,
+    onCheckAll: () -> Unit,
+    onCheckTarget: (String) -> Unit,
+) {
+    val headerColor = if (health.overallHealthy) SuccessEmerald else MaterialTheme.colorScheme.error
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (health.overallHealthy) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+        },
+        border = BorderStroke(1.dp, headerColor.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (health.overallHealthy) Icons.Rounded.HealthAndSafety else Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = headerColor,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (health.overallHealthy) "AI Health Check: Healthy" else "AI Health Check: Needs Attention",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = health.summaryLine.ifBlank { "${health.workingCount} working • ${health.issueCount} stuck • ${health.needsKeyCount} missing keys" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            health.diagnoses.forEach { d ->
+                AiHealthDiagnosisRow(diagnosis = d, isLoading = isLoading, onCheck = { onCheckTarget(d.target) })
+            }
+
+            OutlinedButton(
+                onClick = onCheckAll,
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Rounded.HealthAndSafety, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Check All AI Health & Auto-Resolve Alerts")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiHealthDiagnosisRow(
+    diagnosis: AiHealthDiagnosis,
+    isLoading: Boolean,
+    onCheck: () -> Unit,
+) {
+    val badgeColor = when (diagnosis.status) {
+        "HEALTHY" -> SuccessEmerald
+        "ERROR", "LIMIT_HIT" -> MaterialTheme.colorScheme.error
+        "COOLDOWN" -> TrapAmberBright
+        else -> MaterialTheme.colorScheme.outline
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = when (diagnosis.status) {
+                    "HEALTHY" -> Icons.Rounded.CheckCircle
+                    "ERROR", "LIMIT_HIT", "COOLDOWN" -> Icons.Rounded.ErrorOutline
+                    else -> Icons.Rounded.Lock
+                },
+                contentDescription = null,
+                tint = badgeColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = "${diagnosis.displayName} • ${diagnosis.status.replace('_', ' ')}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = diagnosis.detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (diagnosis.fix.isNotBlank()) {
+                    Text(
+                        text = "Fix: ${diagnosis.fix}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (diagnosis.target != "gemini_firebase" && diagnosis.status != "NEEDS_KEY") {
+                OutlinedButton(
+                    onClick = onCheck,
+                    enabled = !isLoading,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Test", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElevenLabsFreeControlCard(
+    status: ElevenLabsStatus,
+    isMutating: Boolean,
+    isLoading: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onTest: () -> Unit,
+    onOpenConsole: () -> Unit,
+) {
+    val barColor = when (status.levelStatus) {
+        "EXHAUSTED" -> MaterialTheme.colorScheme.error
+        "NEAR_LIMIT" -> TrapAmberBright
+        "PAUSED", "NEEDS_KEY" -> MaterialTheme.colorScheme.outline
+        else -> SuccessEmerald
+    }
+    val fraction = (status.percentUsed / 100f).coerceIn(0f, 1f)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, barColor.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = barColor)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ElevenLabs Free Voice (10K Cap)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = status.statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = barColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Switch(
+                    checked = status.enabled,
+                    enabled = !isMutating,
+                    onCheckedChange = onToggle,
+                )
+            }
+
+            Text(
+                text = "Used: ${status.usedMonthChars} / ${status.monthlyCharLimit} chars (${status.percentUsed}%) • Left: ${status.remainingChars}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LinearProgressIndicator(
+                progress = { fraction },
+                color = barColor,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50)),
+            )
+            Text(
+                text = status.whenPaidStarts,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            if (status.lastError.isNotBlank()) {
+                Text(
+                    text = "Last error: ${status.lastError}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onTest,
+                    enabled = !isLoading,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text("Check Free Quota")
+                }
+                OutlinedButton(
+                    onClick = onOpenConsole,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("ElevenLabs")
+                }
+            }
+        }
+    }
+}
+
