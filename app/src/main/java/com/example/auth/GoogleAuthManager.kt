@@ -15,15 +15,9 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
-import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.PhoneAuthCredential
-import com.google.firebase.auth.PhoneAuthOptions
-import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,16 +35,9 @@ data class GoogleAuthUiState(
     val uid: String = "",
     val email: String = "",
     val displayName: String = "",
-    val phoneNumber: String = "",
-    val isPhoneVerified: Boolean = false,
     val isLoading: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
-    val otpVerificationId: String? = null,
-    val otpSending: Boolean = false,
-    val otpVerifying: Boolean = false,
-    val otpInfoMessage: String? = null,
-    val otpErrorMessage: String? = null,
 ) {
     val accountLabel: String
         get() = email.ifBlank { displayName.ifBlank { "Google Account" } }
@@ -68,19 +55,14 @@ class GoogleAuthManager {
     private val _state = MutableStateFlow(buildInitialState())
     val state: StateFlow<GoogleAuthUiState> = _state.asStateFlow()
 
-    private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
-
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
         if (user != null) {
-            val verifiedPhone = user.phoneNumber.orEmpty()
             _state.value = _state.value.copy(
                 isAuthenticated = true,
                 uid = user.uid,
                 email = user.email.orEmpty(),
                 displayName = user.displayName.orEmpty(),
-                phoneNumber = verifiedPhone,
-                isPhoneVerified = verifiedPhone.isNotBlank(),
                 isLoading = false,
                 errorMessage = null,
             )
@@ -90,9 +72,6 @@ class GoogleAuthManager {
                 uid = "",
                 email = "",
                 displayName = "",
-                phoneNumber = "",
-                isPhoneVerified = false,
-                otpVerificationId = null,
             )
         }
     }
@@ -104,14 +83,11 @@ class GoogleAuthManager {
     private fun buildInitialState(): GoogleAuthUiState {
         val current = runCatching { auth.currentUser }.getOrNull()
         return if (current != null) {
-            val verifiedPhone = current.phoneNumber.orEmpty()
             GoogleAuthUiState(
                 isAuthenticated = true,
                 uid = current.uid,
                 email = current.email.orEmpty(),
                 displayName = current.displayName.orEmpty(),
-                phoneNumber = verifiedPhone,
-                isPhoneVerified = verifiedPhone.isNotBlank(),
             )
         } else {
             GoogleAuthUiState()
@@ -289,154 +265,6 @@ class GoogleAuthManager {
 
     fun clearTransientMessage() {
         _state.value = _state.value.copy(errorMessage = null, statusMessage = null)
-    }
-
-    fun clearOtpMessages() {
-        _state.value = _state.value.copy(otpErrorMessage = null, otpInfoMessage = null)
-    }
-
-    fun sendPhoneOtp(context: Context, phoneDigits: String, forceResend: Boolean = false) {
-        val activity = context.findActivity()
-        val clean = phoneDigits.filter { it.isDigit() }.removePrefix("91").takeLast(10)
-        if (!Regex("^[6-9]\\d{9}$").matches(clean)) {
-            _state.value = _state.value.copy(
-                otpSending = false,
-                otpErrorMessage = "Enter a valid 10-digit Indian mobile number.",
-            )
-            return
-        }
-        if (activity == null) {
-            _state.value = _state.value.copy(
-                otpSending = false,
-                otpErrorMessage = "Unable to start SMS OTP check. Please restart the app and retry.",
-            )
-            return
-        }
-
-        val e164 = "+91$clean"
-        _state.value = _state.value.copy(
-            otpSending = true,
-            otpErrorMessage = null,
-            otpInfoMessage = "Sending real SMS OTP to $e164...",
-        )
-
-        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
-            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-                linkPhoneCredential(credential)
-            }
-
-            override fun onVerificationFailed(e: FirebaseException) {
-                val raw = e.localizedMessage ?: e.message.orEmpty()
-                val friendly = when {
-                    raw.contains("billing", ignoreCase = true) || raw.contains("BILLING_NOT_ENABLED", ignoreCase = true) ->
-                        "Real SMS OTP requires Firebase Blaze plan enabled in Firebase Console."
-                    raw.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) || raw.contains("disabled", ignoreCase = true) ->
-                        "Phone Sign-In is disabled in Firebase Console → Authentication → Sign-in method → Phone."
-                    raw.contains("too many requests", ignoreCase = true) || raw.contains("QUOTA", ignoreCase = true) ->
-                        "Too many OTP attempts right now. Wait a few minutes and retry."
-                    else -> raw.ifBlank { "Could not send SMS OTP. Check Firebase Phone Auth setup." }
-                }
-                _state.value = _state.value.copy(
-                    otpSending = false,
-                    otpVerifying = false,
-                    otpInfoMessage = null,
-                    otpErrorMessage = friendly,
-                )
-            }
-
-            override fun onCodeSent(
-                verificationId: String,
-                token: PhoneAuthProvider.ForceResendingToken,
-            ) {
-                resendToken = token
-                _state.value = _state.value.copy(
-                    otpSending = false,
-                    otpVerificationId = verificationId,
-                    otpErrorMessage = null,
-                    otpInfoMessage = "6-digit OTP sent to $e164. Enter it below to verify.",
-                )
-            }
-        }
-
-        val builder = PhoneAuthOptions.newBuilder(auth)
-            .setPhoneNumber(e164)
-            .setTimeout(60L, TimeUnit.SECONDS)
-            .setActivity(activity)
-            .setCallbacks(callbacks)
-        if (forceResend && resendToken != null) {
-            builder.setForceResendingToken(resendToken!!)
-        }
-        runCatching {
-            PhoneAuthProvider.verifyPhoneNumber(builder.build())
-        }.onFailure { e ->
-            _state.value = _state.value.copy(
-                otpSending = false,
-                otpInfoMessage = null,
-                otpErrorMessage = e.localizedMessage ?: "Failed to start SMS verification.",
-            )
-        }
-    }
-
-    fun verifyPhoneOtp(otpCode: String) {
-        val verId = _state.value.otpVerificationId
-        val digits = otpCode.filter { it.isDigit() }
-        if (verId.isNullOrBlank()) {
-            _state.value = _state.value.copy(otpErrorMessage = "Request an SMS OTP first.")
-            return
-        }
-        if (digits.length != 6) {
-            _state.value = _state.value.copy(otpErrorMessage = "Enter the 6-digit OTP code from SMS.")
-            return
-        }
-        _state.value = _state.value.copy(
-            otpVerifying = true,
-            otpErrorMessage = null,
-            otpInfoMessage = "Verifying OTP...",
-        )
-        val credential = PhoneAuthProvider.getCredential(verId, digits)
-        linkPhoneCredential(credential)
-    }
-
-    private fun linkPhoneCredential(credential: PhoneAuthCredential) {
-        val user = runCatching { auth.currentUser }.getOrNull()
-        if (user == null) {
-            _state.value = _state.value.copy(
-                otpSending = false,
-                otpVerifying = false,
-                otpErrorMessage = "Sign in with Google first before verifying your mobile number.",
-            )
-            return
-        }
-        user.linkWithCredential(credential)
-            .addOnSuccessListener { result ->
-                val linkedPhone = result.user?.phoneNumber.orEmpty()
-                _state.value = _state.value.copy(
-                    phoneNumber = linkedPhone,
-                    isPhoneVerified = linkedPhone.isNotBlank(),
-                    otpSending = false,
-                    otpVerifying = false,
-                    otpVerificationId = null,
-                    otpErrorMessage = null,
-                    otpInfoMessage = "Mobile number verified!",
-                )
-            }
-            .addOnFailureListener { e ->
-                if (e is FirebaseAuthUserCollisionException) {
-                    _state.value = _state.value.copy(
-                        otpSending = false,
-                        otpVerifying = false,
-                        otpInfoMessage = null,
-                        otpErrorMessage = "This mobile number is already linked to another Prof. NEET account.",
-                    )
-                } else {
-                    _state.value = _state.value.copy(
-                        otpSending = false,
-                        otpVerifying = false,
-                        otpInfoMessage = null,
-                        otpErrorMessage = e.localizedMessage ?: "Invalid or expired OTP. Please retry.",
-                    )
-                }
-            }
     }
 
     fun dispose() {

@@ -1221,7 +1221,6 @@ object AdminMonitor {
                             unpaidReason = o.optString("unpaidReason"),
                             unpaidFeedback = o.optString("unpaidFeedback"),
                             phone = o.optString("phone"),
-                            phoneVerified = o.optBoolean("phoneVerified", false),
                             phoneCapturedAtMs = o.optLong("phoneCapturedAtMs", 0L),
                             city = o.optString("city"),
                             checkoutAttempts = o.optInt("checkoutAttempts", 0),

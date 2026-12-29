@@ -108,7 +108,6 @@ async function handleAuthStatus(request, env, jsonResponse) {
       isAdmin: true,
       blocked: false,
       blockReason: "",
-      phoneVerified: true,
       hasName: true,
       hasPhone: true,
       hasCity: true,
@@ -116,10 +115,9 @@ async function handleAuthStatus(request, env, jsonResponse) {
   }
   const record = (await env.SUBSCRIPTIONS.get(`user:${email}`, "json")) || {};
   const blockInfo = await isUserBlocked(env, { email, phone: record.phone || "" });
-  const hasPhone = Boolean(normalizeIndianPhone(record.phone || authResult.phoneNumber || ""));
+  const hasPhone = Boolean(normalizeIndianPhone(record.phone || ""));
   const hasCity = String(record.city || "").trim().length >= 5;
   const hasName = String(record.displayName || "").trim().length >= 2;
-  const phoneVerified = Boolean(authResult.phoneNumber || record.phoneVerified === true);
 
   return jsonResponse({
     ok: true,
@@ -127,7 +125,6 @@ async function handleAuthStatus(request, env, jsonResponse) {
     isAdmin: false,
     blocked: blockInfo.blocked,
     blockReason: blockInfo.reason,
-    phoneVerified,
     hasName,
     hasPhone,
     hasCity,
@@ -168,7 +165,7 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
     if (typeof env.SUBSCRIPTIONS.delete === "function") {
       await env.SUBSCRIPTIONS.delete(`user:${email}`);
     }
-    return jsonResponse({ ok: true, ignored: "admin", blocked: false, hasPhone: true, hasCity: true, hasName: true, phoneVerified: true }, 200);
+    return jsonResponse({ ok: true, ignored: "admin", blocked: false, hasPhone: true, hasCity: true, hasName: true }, 200);
   }
 
   const rawSource = String(body?.source || "").trim().toLowerCase();
@@ -203,9 +200,7 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
       ? existing.source
       : source || mergedVisitor?.source || existing?.source || "unknown";
 
-  const verifiedPhoneDigits = normalizeIndianPhone(verifiedAuth?.phoneNumber || "");
-  const finalPhone = verifiedPhoneDigits || existing?.phone || mergedVisitor?.phone || "";
-  const finalPhoneVerified = Boolean(verifiedPhoneDigits || existing?.phoneVerified === true);
+  const finalPhone = existing?.phone || mergedVisitor?.phone || "";
 
   const record = {
     ...(existing || {}),
@@ -215,11 +210,7 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
     appVersion: appVersion || existing?.appVersion || "",
     deviceModel: deviceModel || existing?.deviceModel || "",
     phone: finalPhone,
-    phoneVerified: finalPhoneVerified,
-    phoneVerifiedAtMs: verifiedPhoneDigits
-      ? now
-      : Number(existing?.phoneVerifiedAtMs || 0),
-    phoneCapturedAtMs: Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || (verifiedPhoneDigits ? now : 0)),
+    phoneCapturedAtMs: Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
     city: existing?.city || mergedVisitor?.city || "",
     platforms: mergePlatforms(
       mergePlatforms(existing?.platforms, mergedVisitor?.platforms?.includes("WEB") ? "WEB" : ""),
@@ -246,7 +237,6 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
       hasName: String(record.displayName || "").trim().length >= 2,
       hasPhone: Boolean(normalizeIndianPhone(record.phone)),
       hasCity: String(record.city || "").trim().length >= 5,
-      phoneVerified: finalPhoneVerified,
     },
     200
   );
@@ -376,9 +366,7 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     mergedVisitor?.displayName ||
     (email ? "" : defaultVisitorName);
 
-  const verifiedPhoneDigits = normalizeIndianPhone(verifiedAuth?.phoneNumber || "");
-  const finalPhone = verifiedPhoneDigits || normalizedPhone || existing?.phone || mergedVisitor?.phone || "";
-  const finalPhoneVerified = Boolean(verifiedPhoneDigits || existing?.phoneVerified === true);
+  const finalPhone = normalizedPhone || existing?.phone || mergedVisitor?.phone || "";
 
   const existingPlatforms = existing?.platforms || mergedVisitor?.platforms;
   const record = {
@@ -393,11 +381,7 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     lastAction: action || existing?.lastAction || mergedVisitor?.lastAction || "",
     unpaidFeedback: unpaidReason || existing?.unpaidFeedback || mergedVisitor?.unpaidFeedback || "",
     phone: finalPhone,
-    phoneVerified: finalPhoneVerified,
-    phoneVerifiedAtMs: verifiedPhoneDigits
-      ? now
-      : Number(existing?.phoneVerifiedAtMs || 0),
-    phoneCapturedAtMs: finalPhone && (normalizedPhone || verifiedPhoneDigits)
+    phoneCapturedAtMs: finalPhone && normalizedPhone
       ? now
       : Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
     city: city || existing?.city || mergedVisitor?.city || "",
@@ -660,7 +644,6 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: d.lastAction || "",
       unpaidFeedback: d.unpaidFeedback || "",
       phone: d.phone || "",
-      phoneVerified: d.phoneVerified === true,
       city: d.city || "",
       phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       paywallViews: Number(d.paywallViews || 0),
@@ -716,7 +699,6 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: "",
       unpaidFeedback: "",
       phone: "",
-      phoneVerified: false,
       phoneCapturedAtMs: 0,
       city: "",
       paywallViews: 0,
@@ -863,7 +845,6 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: d.lastAction || (isAppOnly ? "Opened app without sign-in" : "Browsing website"),
       unpaidFeedback: d.unpaidFeedback || "",
       phone: d.phone || "",
-      phoneVerified: d.phoneVerified === true,
       phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       city: d.city || "",
       paywallViews: Number(d.paywallViews || 0),
@@ -1063,7 +1044,6 @@ async function handleAdminSummary(env, jsonResponse) {
         unpaidReason: u.unpaidReason,
         unpaidFeedback: u.unpaidFeedback,
         phone: u.phone || "",
-        phoneVerified: Boolean(u.phoneVerified),
         phoneCapturedAtMs: Number(u.phoneCapturedAtMs || 0),
         city: u.city || "",
         checkoutAttempts: u.checkoutAttempts,

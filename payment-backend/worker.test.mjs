@@ -556,7 +556,6 @@ test("GET /app/config returns feature switches and update metadata; admin config
   assert.equal(cfgBody.appConfig.features.updateBanner, true);
   assert.equal(cfgBody.appConfig.latestVersionCode, 8);
   assert.equal(cfgBody.appConfig.latestVersionName, "1.7");
-  assert.equal(cfgBody.appConfig.features.requirePhoneOtp, false);
   assert.equal(cfgBody.appConfig.aiVirtualLabDailyFreeLimit, 5);
   assert.ok(cfgBody.appConfig.apkDownloadUrl.startsWith("https://"));
 

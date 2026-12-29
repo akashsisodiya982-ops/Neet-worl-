@@ -132,15 +132,6 @@ internal fun FeatureKillSwitchesCard(
                 testTag = "admin_toggle_update_banner",
                 onToggle = { onUpdateAppConfig(mapOf("features" to mapOf("updateBanner" to it))) },
             )
-            HorizontalDivider()
-            FeatureToggleRow(
-                label = "Require Mobile SMS OTP Verification",
-                subtitle = "Turn ON only after enabling Phone Auth + Blaze SMS in Firebase Console",
-                checked = f.requirePhoneOtp,
-                enabled = !isMutating,
-                testTag = "admin_toggle_require_phone_otp",
-                onToggle = { onUpdateAppConfig(mapOf("features" to mapOf("requirePhoneOtp" to it))) },
-            )
 
             HorizontalDivider()
             Text(

@@ -590,15 +590,6 @@ fun ProfNeetApp() {
                     initialCity = AdminMonitor.getSavedCity(context),
                     initialName = AdminMonitor.getSavedName(context).ifBlank { googleAuthState.displayName },
                     mandatory = true,
-                    requirePhoneOtp = remoteConfig.features.requirePhoneOtp,
-                    isPhoneVerified = googleAuthState.isPhoneVerified,
-                    otpSending = googleAuthState.otpSending,
-                    otpVerifying = googleAuthState.otpVerifying,
-                    otpCodeSent = !googleAuthState.otpVerificationId.isNullOrBlank(),
-                    otpInfoMessage = googleAuthState.otpInfoMessage,
-                    otpErrorMessage = googleAuthState.otpErrorMessage,
-                    onSendOtp = { digits, resend -> googleAuthManager.sendPhoneOtp(context, digits, resend) },
-                    onVerifyOtp = { code -> googleAuthManager.verifyPhoneOtp(code) },
                     onSubmit = { phone, city, name ->
                         showContactGate = false
                         AdminMonitor.saveContactAndSync(
@@ -958,15 +949,6 @@ fun ProfNeetApp() {
                 googleAuthState.displayName.ifBlank { profile?.displayName.orEmpty() }
             },
             mandatory = isMandatoryContactOpen,
-            requirePhoneOtp = remoteConfig.features.requirePhoneOtp,
-            isPhoneVerified = googleAuthState.isPhoneVerified,
-            otpSending = googleAuthState.otpSending,
-            otpVerifying = googleAuthState.otpVerifying,
-            otpCodeSent = !googleAuthState.otpVerificationId.isNullOrBlank(),
-            otpInfoMessage = googleAuthState.otpInfoMessage,
-            otpErrorMessage = googleAuthState.otpErrorMessage,
-            onSendOtp = { digits, resend -> googleAuthManager.sendPhoneOtp(context, digits, resend) },
-            onVerifyOtp = { code -> googleAuthManager.verifyPhoneOtp(code) },
             onSubmit = { phone, city, name ->
                 showContactGate = false
                 showManualPhoneDialog = false

@@ -71,7 +71,6 @@ data class AdminUserEntry(
     val unpaidReason: String = "",
     val unpaidFeedback: String = "",
     val phone: String = "",
-    val phoneVerified: Boolean = false,
     val phoneCapturedAtMs: Long = 0L,
     val city: String = "",
     val checkoutAttempts: Int = 0,
@@ -303,14 +302,13 @@ data class AppFeatureFlags(
     val pdfAiReader: Boolean = true,
     val drillGenerator: Boolean = true,
     val updateBanner: Boolean = true,
-    val requirePhoneOtp: Boolean = false,
 )
 
 data class RemoteAppConfig(
     val latestVersionCode: Int = 8,
     val latestVersionName: String = "1.7",
     val updateTitle: String = "Prof. NEET v1.7 Security Update Available",
-    val updateMessage: String = "Tightened security (no unauthenticated entry), real Mobile OTP option, mandatory Name/Phone/Address verification, and Admin Block/Delete controls.",
+    val updateMessage: String = "Tightened security (Google Email Sign-In required), mandatory Name/Phone/Address verification, and Admin Block/Delete controls.",
     val apkDownloadUrl: String = "https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk",
     val forceUpdate: Boolean = false,
     val aiVirtualLabDailyFreeLimit: Int = 5,

@@ -301,9 +301,6 @@ private fun DetailedAdminUserCard(
             if (user.blocked && user.blockReason.isNotBlank()) {
                 DetailMetaLine("Block Reason", user.blockReason)
             }
-            if (user.phone.isNotBlank()) {
-                DetailMetaLine("Mobile OTP", if (user.phoneVerified) "OTP VERIFIED ✓" else "Not OTP verified yet")
-            }
             DetailMetaLine(
                 "Paid Amount",
                 when {

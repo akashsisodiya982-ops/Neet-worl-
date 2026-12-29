@@ -1592,7 +1592,7 @@ private fun UserAdminCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "+91 $safePhone" + if (user.phoneVerified) "  •  OTP ✓" else "",
+                                text = "+91 $safePhone",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,

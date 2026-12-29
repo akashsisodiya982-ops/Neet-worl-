@@ -83,7 +83,7 @@ export function defaultAppConfig() {
     latestVersionCode: 8,
     latestVersionName: "1.7",
     updateTitle: "Prof. NEET v1.7 Security Update Available",
-    updateMessage: "Tightened security (no unauthenticated entry), real Mobile OTP option, mandatory Name/Phone/Address verification, and Admin Block/Delete controls. Tap Download APK to update.",
+    updateMessage: "Tightened security (Google Email Sign-In required), mandatory Name/Phone/Address verification, and Admin Block/Delete controls. Tap Download APK to update.",
     apkDownloadUrl: DEFAULT_APK_DOWNLOAD_URL,
     forceUpdate: true,
     aiVirtualLabDailyFreeLimit: 5,
@@ -95,7 +95,6 @@ export function defaultAppConfig() {
       pdfAiReader: true,
       drillGenerator: true,
       updateBanner: true,
-      requirePhoneOtp: false,
     },
     updatedAtMs: 0,
   };

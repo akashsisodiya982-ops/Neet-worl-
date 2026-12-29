@@ -245,7 +245,6 @@ object AppUpdateManager {
                 pdfAiReader = fObj.optBoolean("pdfAiReader", true),
                 drillGenerator = fObj.optBoolean("drillGenerator", true),
                 updateBanner = fObj.optBoolean("updateBanner", true),
-                requirePhoneOtp = fObj.optBoolean("requirePhoneOtp", false),
             ),
             updatedAtMs = json.optLong("updatedAtMs", 0L),
         )
@@ -270,7 +269,6 @@ object AppUpdateManager {
                 put("pdfAiReader", config.features.pdfAiReader)
                 put("drillGenerator", config.features.drillGenerator)
                 put("updateBanner", config.features.updateBanner)
-                put("requirePhoneOtp", config.features.requirePhoneOtp)
             },
         )
     }.toString()
