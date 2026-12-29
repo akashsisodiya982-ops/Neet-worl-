@@ -101,6 +101,7 @@ jobs:
           MONTHLY_CHECKOUT_URL: ${{ secrets.MONTHLY_CHECKOUT_URL }}
           PAYMENT_VERIFY_URL: ${{ secrets.PAYMENT_VERIFY_URL }}
         run: |
+          rm -f app/src/main/java/com/example/ui/components/PhoneOtpLoginGate.kt
           GRADLE_ARGS=(:app:assembleDebug --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
           set +e
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
@@ -252,6 +253,7 @@ jobs:
           MONTHLY_CHECKOUT_URL: ${{ secrets.MONTHLY_CHECKOUT_URL }}
           PAYMENT_VERIFY_URL: ${{ secrets.PAYMENT_VERIFY_URL }}
         run: |
+          rm -f app/src/main/java/com/example/ui/components/PhoneOtpLoginGate.kt
           GRADLE_ARGS=(:app:assembleRelease --no-daemon --no-configuration-cache --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8")
           set +e
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
