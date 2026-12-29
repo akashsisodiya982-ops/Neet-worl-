@@ -254,7 +254,7 @@ fun LazyListScope.aiManagementContent(
                     Text("Live Model Limit Levels (Used vs Free Cap)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    text = "Pause any model nearing its free limit or switch routing instantly to another free model.",
+                    text = "Covers Groq, OpenRouter (:free), Gemini, Mistral, Cerebras, GitHub Models, NVIDIA NIM & Cohere. Models showing NEEDS KEY stay inactive until their secret key is added in Cloudflare Workers — toggle any model OFF manually before limits hit.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

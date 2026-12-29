@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Biotech
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.billing.SubscriptionUiState
+import com.example.data.AppUpdateNotice
 import com.example.data.DailyMissionState
 import com.example.data.DrillAttempt
 import com.example.data.MockHistorySummary
@@ -75,6 +77,7 @@ import com.example.data.NeetSyllabus
 import com.example.data.SyllabusChapter
 import com.example.data.TeachingLanguage
 import com.example.data.UserProfile
+import com.example.ui.components.UpdateAvailableBanner
 import com.example.ui.components.WeakTopicHeatmapCard
 import com.example.ui.theme.BiologyAccent
 import com.example.ui.theme.ChemistryAccent
@@ -109,6 +112,12 @@ fun StudyHomeScreen(
     subscriptionState: SubscriptionUiState? = null,
     onOpenSubscription: () -> Unit = {},
     adminAlertCount: Int = 0,
+    updateNotice: AppUpdateNotice? = null,
+    showUpdateBanner: Boolean = true,
+    onOpenUpdateDialog: () -> Unit = {},
+    onDownloadUpdate: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
+    onOpenGuide: () -> Unit = {},
 ) {
     var selectedSubject by remember { mutableStateOf(NeetSubject.GENERAL) }
     val filteredChapters = remember(selectedSubject) {
@@ -193,6 +202,16 @@ fun StudyHomeScreen(
                         }
                     }
                     IconButton(
+                        onClick = onOpenGuide,
+                        modifier = Modifier.testTag("home_guide_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = "Step by step guide",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("settings_button"),
                     ) {
@@ -212,6 +231,18 @@ fun StudyHomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (showUpdateBanner && updateNotice != null && !updateNotice.dismissed) {
+                item(key = "update_available_banner") {
+                    UpdateAvailableBanner(
+                        notice = updateNotice,
+                        isHindi = isHindi,
+                        onOpenDialog = onOpenUpdateDialog,
+                        onDownloadClick = onDownloadUpdate,
+                        onDismiss = onDismissUpdate,
+                    )
                 }
             }
 

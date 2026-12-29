@@ -42,6 +42,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
     if (request.method === "GET" && (path === "/" || path === "/health")) {
       return jsonResponse(
         {
@@ -475,11 +479,34 @@ async function revokeLinkedKeys(kv, primaryKey, source, message) {
       ? existing.linkedKeys
       : [primaryKey];
 
+  const alreadyPaused =
+    existing &&
+    existing.active === false &&
+    (Number(existing.pausedRemainingMs) > 0 || Number(existing.pausedPrevExpiresAtMs) > 0);
+
+  const prevExpires = Number(existing?.expiresAtMs || 0);
+  const pausedRemainingMs = alreadyPaused
+    ? Number(existing.pausedRemainingMs || 0)
+    : prevExpires > now
+      ? prevExpires - now
+      : 0;
+  const pausedPrevExpiresAtMs = alreadyPaused
+    ? Number(existing.pausedPrevExpiresAtMs || 0)
+    : prevExpires;
+  const pausedPrevPlan = alreadyPaused
+    ? String(existing.pausedPrevPlan || "")
+    : String(existing?.plan || "");
+  const pausedAtMs = alreadyPaused ? Number(existing.pausedAtMs || now) : now;
+
   await saveSubscriptionRecord(kv, keys, {
     ...(existing || {}),
     active: false,
     autoRenew: false,
     expiresAtMs: 0,
+    pausedRemainingMs,
+    pausedPrevExpiresAtMs,
+    pausedPrevPlan,
+    pausedAtMs,
     updatedAtMs: now,
     source,
     message,
@@ -575,6 +602,12 @@ function timingSafeEqualStrings(a, b) {
   return diff === 0;
 }
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
+
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -582,6 +615,7 @@ function jsonResponse(payload, status = 200) {
       "Content-Type": "application/json; charset=UTF-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      ...CORS_HEADERS,
     },
   });
 }

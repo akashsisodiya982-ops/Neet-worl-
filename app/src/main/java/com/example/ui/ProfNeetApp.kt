@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Bolt
@@ -78,6 +79,7 @@ import com.example.R
 import com.example.admin.AdminMonitor
 import com.example.auth.GoogleAuthManager
 import com.example.billing.BillingManager
+import com.example.data.AppUpdateManager
 import com.example.data.LocalStudyStore
 import com.example.data.NeetSubject
 import com.example.data.ProfNeetAiService
@@ -86,10 +88,15 @@ import com.example.ui.components.AdminDashboardScreen
 import com.example.ui.components.AppCheckFixSheet
 import com.example.ui.components.FormulaVaultSheet
 import com.example.ui.components.GoogleLoginGate
+import com.example.ui.components.GuidedTourOverlay
+import com.example.ui.components.GuidedTourPrefs
+import com.example.ui.components.MainAppTourSteps
+import com.example.ui.components.PaywallTourSteps
 import com.example.ui.components.PrivacyAndAboutSheet
 import com.example.ui.components.RevisionToolkitSheet
 import com.example.ui.components.SubscriptionPaywallGate
 import com.example.ui.components.SubscriptionPaywallSheet
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.VirtualLabScreen
 import kotlinx.coroutines.delay
 import com.example.ui.screens.DrillScreen
@@ -160,6 +167,8 @@ fun ProfNeetApp() {
     val googleAuthManager = remember { GoogleAuthManager() }
     val googleAuthState by googleAuthManager.state.collectAsStateWithLifecycle()
     val adminState by AdminMonitor.state.collectAsStateWithLifecycle()
+    val remoteConfig by AppUpdateManager.appConfig.collectAsStateWithLifecycle()
+    val updateNotice by AppUpdateManager.updateNotice.collectAsStateWithLifecycle()
 
     val vm: ProfNeetViewModel = viewModel(
         factory = viewModelFactory {
@@ -223,12 +232,19 @@ fun ProfNeetApp() {
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showPaywallSheet by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
     var showLoginPreview by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
     var showSourcePrompt by remember(context) {
         mutableStateOf(AdminMonitor.shouldShowSourcePrompt(context))
+    }
+    var showPaywallTour by remember(context) {
+        mutableStateOf(GuidedTourPrefs.shouldShowPaywallTour(context))
+    }
+    var showMainTour by remember(context) {
+        mutableStateOf(GuidedTourPrefs.shouldShowMainTour(context))
     }
 
     val isAdminCandidate = AdminMonitor.isAdminEmail(googleAuthState.email)
@@ -248,6 +264,18 @@ fun ProfNeetApp() {
             masteryVm.onRequireProAccess = null
             billingManager.endConnection()
             googleAuthManager.dispose()
+        }
+    }
+
+    // Check for new APK updates + remote feature kill-switches on startup
+    LaunchedEffect(context) {
+        AppUpdateManager.checkForUpdates(context)
+    }
+
+    // Automatically open dialog on forceUpdate
+    LaunchedEffect(updateNotice, remoteConfig.features.updateBanner) {
+        if (remoteConfig.features.updateBanner && updateNotice?.forceUpdate == true) {
+            showUpdateDialog = true
         }
     }
 
@@ -294,6 +322,39 @@ fun ProfNeetApp() {
     val isLockedBehindPaywall = !com.example.BuildConfig.DEBUG && !subscriptionState.isSubscribed && !hasAdminAccess
     val isGated = needsLogin || isLockedBehindPaywall || showLoginPreview
 
+    LaunchedEffect(isLockedBehindPaywall, googleAuthState.email) {
+        if (isLockedBehindPaywall) {
+            AdminMonitor.reportActivity(
+                context = context,
+                email = googleAuthState.email,
+                screen = "Paywall",
+                action = if (subscriptionState.phase == com.example.billing.SubscriptionPhase.RENEWAL_DUE) {
+                    "Viewing ₹100 renewal paywall"
+                } else {
+                    "Viewing ₹10 trial paywall"
+                },
+            )
+        }
+    }
+
+    LaunchedEffect(selectedTab, isGated, googleAuthState.email) {
+        if (!isGated) {
+            val tabName = when (selectedTab) {
+                MainTab.STUDY -> "Study Home"
+                MainTab.BOOKS -> "NCERT Books"
+                MainTab.MENTOR -> "AI Mentor"
+                MainTab.DRILL -> "MCQ Drill"
+                MainTab.NOTEBOOK -> "Notes"
+            }
+            AdminMonitor.reportActivity(
+                context = context,
+                email = googleAuthState.email,
+                screen = tabName,
+                action = "Opened $tabName",
+            )
+        }
+    }
+
     LaunchedEffect(snackbarMsg) {
         if (!snackbarMsg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(snackbarMsg.orEmpty())
@@ -326,28 +387,87 @@ fun ProfNeetApp() {
     }
 
     if (isLockedBehindPaywall) {
-        SubscriptionPaywallGate(
-            state = subscriptionState,
-            onOpenCheckout = { ctx -> billingManager.openCheckout(ctx) },
-            onVerifyPayment = { id -> billingManager.verifySubscription(id) },
-            onOpenPrivacy = { showPrivacySheet = true },
-            verifiedPhoneLabel = googleAuthState.accountLabel.ifBlank { null },
-            onChangePhoneSignOut = {
-                googleAuthManager.signOut(context) {
-                    billingManager.clearOnSignOut()
-                    AdminMonitor.resetAdminState()
-                }
-            },
-            showSourcePrompt = showSourcePrompt,
-            onSelectSource = { src ->
-                showSourcePrompt = false
-                AdminMonitor.saveSourceAndSync(context, src, googleAuthState.email, googleAuthState.displayName)
-            },
-            onDismissSource = {
-                showSourcePrompt = false
-                AdminMonitor.dismissSourcePrompt(context)
-            },
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            SubscriptionPaywallGate(
+                state = subscriptionState,
+                onOpenCheckout = { ctx ->
+                    AdminMonitor.reportActivity(
+                        context = ctx,
+                        email = googleAuthState.email,
+                        screen = "Paywall",
+                        action = "Opened ₹10 Trial Checkout",
+                        force = true,
+                    )
+                    billingManager.openCheckout(ctx)
+                },
+                onVerifyPayment = { id ->
+                    AdminMonitor.reportActivity(
+                        context = context,
+                        email = googleAuthState.email,
+                        screen = "Paywall",
+                        action = "Tapped Verify Payment",
+                    )
+                    billingManager.verifySubscription(id)
+                },
+                onOpenPrivacy = { showPrivacySheet = true },
+                verifiedPhoneLabel = googleAuthState.accountLabel.ifBlank { null },
+                onChangePhoneSignOut = {
+                    googleAuthManager.signOut(context) {
+                        billingManager.clearOnSignOut()
+                        AdminMonitor.resetAdminState()
+                    }
+                },
+                showSourcePrompt = showSourcePrompt,
+                onSelectSource = { src ->
+                    showSourcePrompt = false
+                    AdminMonitor.saveSourceAndSync(context, src, googleAuthState.email, googleAuthState.displayName)
+                },
+                onDismissSource = {
+                    showSourcePrompt = false
+                    AdminMonitor.dismissSourcePrompt(context)
+                },
+                onOpenGuide = {
+                    showPaywallTour = true
+                    AdminMonitor.reportActivity(
+                        context = context,
+                        email = googleAuthState.email,
+                        screen = "Paywall Guide",
+                        action = "Started step guide",
+                    )
+                },
+                onSubmitUnpaidReason = { reason ->
+                    AdminMonitor.reportActivity(
+                        context = context,
+                        email = googleAuthState.email,
+                        screen = "Paywall",
+                        action = "Shared unpaid feedback",
+                        unpaidReason = reason,
+                        force = true,
+                    )
+                },
+            )
+            GuidedTourOverlay(
+                visible = showPaywallTour,
+                steps = PaywallTourSteps,
+                activeLanguage = activeLanguage,
+                onStepChanged = { idx, step ->
+                    AdminMonitor.reportActivity(
+                        context = context,
+                        email = googleAuthState.email,
+                        screen = "Paywall Guide",
+                        action = "Tour Step ${idx + 1}: ${step.titleEn}",
+                    )
+                },
+                onComplete = {
+                    showPaywallTour = false
+                    GuidedTourPrefs.markPaywallTourSeen(context)
+                },
+                onSkip = {
+                    showPaywallTour = false
+                    GuidedTourPrefs.markPaywallTourSeen(context)
+                },
+            )
+        }
         if (showPrivacySheet) {
             PrivacyAndAboutSheet(onDismiss = { showPrivacySheet = false })
         }
@@ -450,14 +570,46 @@ fun ProfNeetApp() {
                                 homeToolkitTarget = topic to subj
                             },
                             onOpenFormulaVault = { showFormulaVault = true },
-                            onOpenVirtualLab = { showVirtualLab = true },
+                            onOpenVirtualLab = {
+                                showVirtualLab = true
+                                AdminMonitor.reportActivity(
+                                    context = context,
+                                    email = googleAuthState.email,
+                                    screen = "Virtual Lab",
+                                    action = "Opened 3D Virtual Lab",
+                                )
+                            },
                             onOpenNotebook = { vm.selectTab(MainTab.NOTEBOOK) },
                             subscriptionState = subscriptionState,
                             onOpenSubscription = {
                                 billingManager.refreshCatalogAndPurchases()
                                 showPaywallSheet = true
+                                AdminMonitor.reportActivity(
+                                    context = context,
+                                    email = googleAuthState.email,
+                                    screen = "Paywall",
+                                    action = "Opened subscription sheet",
+                                )
                             },
                             adminAlertCount = if (isAdminCandidate) adminState.badgeAlertCount else 0,
+                            updateNotice = updateNotice,
+                            showUpdateBanner = remoteConfig.features.updateBanner,
+                            onOpenUpdateDialog = { showUpdateDialog = true },
+                            onDownloadUpdate = {
+                                updateNotice?.let { AppUpdateManager.openApkDownload(context, it.apkDownloadUrl) }
+                            },
+                            onDismissUpdate = {
+                                updateNotice?.let { AppUpdateManager.dismissNotice(context, it) }
+                            },
+                            onOpenGuide = {
+                                showMainTour = true
+                                AdminMonitor.reportActivity(
+                                    context = context,
+                                    email = googleAuthState.email,
+                                    screen = "App Guide",
+                                    action = "Started main step guide",
+                                )
+                            },
                         )
 
                         MainTab.BOOKS -> {
@@ -495,7 +647,13 @@ fun ProfNeetApp() {
                                     onSaveLastPage = vm::saveLastPageForChapter,
                                     onExtractPdfPage = vm::loadLinesFromPdfPage,
                                     onLoadGuidedLines = vm::loadGuidedChapterLines,
-                                    onExplainLine = vm::explainReaderLine,
+                                    onExplainLine = { idx, line, ctx, q ->
+                                        if (!remoteConfig.features.pdfAiReader || !remoteConfig.features.geminiDirect) {
+                                            vm.showMessage("PDF AI Reader is temporarily paused by Admin to protect daily quota.")
+                                        } else {
+                                            vm.explainReaderLine(idx, line, ctx, q)
+                                        }
+                                    },
                                     onBookmarkExplanation = vm::bookmarkLineExplanation,
                                     onShowMessage = vm::showMessage,
                                     activeLanguage = activeLanguage,
@@ -525,7 +683,9 @@ fun ProfNeetApp() {
                             activeChapter = activeChapter,
                             activeSubject = activeSubject,
                             mentorNcertContext = mentorNcertContext,
-                            onConnectNcertChapter = vm::attachMentorNcertChapter,
+                            onConnectNcertChapter = { ch, topic, subj, cls ->
+                                vm.attachMentorNcertChapter(ch, topic, subj, cls)
+                            },
                             onPickNcertPdf = { uri, start, end ->
                                 vm.attachMentorNcertPdf(context, uri, start, end)
                             },
@@ -536,7 +696,13 @@ fun ProfNeetApp() {
                             onClearNcertContext = vm::clearMentorNcertContext,
                             onShowMessage = vm::showMessage,
                             onToggleLanguage = vm::toggleLanguage,
-                            onSendMessage = vm::sendMentorMessage,
+                            onSendMessage = { text, bmp ->
+                                if (!remoteConfig.features.aiMentor || !remoteConfig.features.geminiDirect) {
+                                    vm.showMessage("AI Mentor is temporarily paused by Admin to protect daily quota.")
+                                } else {
+                                    vm.sendMentorMessage(text, bmp)
+                                }
+                            },
                             onNewSession = { vm.startNewSession() },
                             onSelectSession = vm::openSession,
                             onDeleteSession = vm::deleteSession,
@@ -551,12 +717,28 @@ fun ProfNeetApp() {
                             openDoubtModeTrigger = openDoubtTrigger,
                             onConsumeDoubtModeTrigger = vm::consumeDoubtModeTrigger,
                             onGenerateDrill = { subj, ch, type, mixed ->
-                                vm.generateDrill(subj, ch, type, mixedTypes = mixed, isNextInSession = false)
+                                if (!remoteConfig.features.drillGenerator || !remoteConfig.features.geminiDirect) {
+                                    vm.showMessage("AI Drill Generator is temporarily paused by Admin.")
+                                } else {
+                                    vm.generateDrill(subj, ch, type, mixedTypes = mixed, isNextInSession = false)
+                                }
                             },
-                            onNextDrill = vm::nextDrillQuestion,
+                            onNextDrill = {
+                                if (!remoteConfig.features.drillGenerator || !remoteConfig.features.geminiDirect) {
+                                    vm.showMessage("AI Drill Generator is temporarily paused by Admin.")
+                                } else {
+                                    vm.nextDrillQuestion()
+                                }
+                            },
                             onSubmitDrillAnswer = vm::submitDrillAnswer,
                             onBookmarkDrill = vm::bookmarkCurrentDrill,
-                            onSolveDoubt = vm::solveDoubt,
+                            onSolveDoubt = { text, bmp ->
+                                if (!remoteConfig.features.doubtSolver || !remoteConfig.features.geminiDirect) {
+                                    vm.showMessage("Doubt Solver is temporarily paused by Admin.")
+                                } else {
+                                    vm.solveDoubt(text, bmp)
+                                }
+                            },
                             onBookmarkDoubt = vm::bookmarkDoubtResult,
                             activeLanguage = activeLanguage,
                             masteryVm = masteryVm,
@@ -577,6 +759,28 @@ fun ProfNeetApp() {
                 }
             }
         }
+
+        GuidedTourOverlay(
+            visible = showMainTour,
+            steps = MainAppTourSteps,
+            activeLanguage = activeLanguage,
+            onStepChanged = { idx, step ->
+                AdminMonitor.reportActivity(
+                    context = context,
+                    email = googleAuthState.email,
+                    screen = "App Guide",
+                    action = "Tour Step ${idx + 1}: ${step.titleEn}",
+                )
+            },
+            onComplete = {
+                showMainTour = false
+                GuidedTourPrefs.markMainTourSeen(context)
+            },
+            onSkip = {
+                showMainTour = false
+                GuidedTourPrefs.markMainTourSeen(context)
+            },
+        )
     }
 
     if (showSettingsSheet) {
@@ -811,6 +1015,21 @@ fun ProfNeetApp() {
                 OutlinedButton(
                     onClick = {
                         showSettingsSheet = false
+                        showMainTour = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_restart_guide_button"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Restart Step-by-Step Guide")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showSettingsSheet = false
                         showPrivacySheet = true
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -924,7 +1143,26 @@ fun ProfNeetApp() {
     if (showVirtualLab) {
         VirtualLabScreen(
             isHindi = activeLanguage == TeachingLanguage.HINDI,
+            remoteConfig = remoteConfig,
+            onOpenRecharge = {
+                showVirtualLab = false
+                billingManager.refreshCatalogAndPurchases()
+                showPaywallSheet = true
+            },
             onDismiss = { showVirtualLab = false },
+        )
+    }
+
+    val activeNotice = updateNotice
+    if (showUpdateDialog && activeNotice != null && remoteConfig.features.updateBanner) {
+        UpdateAvailableDialog(
+            notice = activeNotice,
+            isHindi = activeLanguage == TeachingLanguage.HINDI,
+            onDownloadClick = { AppUpdateManager.openApkDownload(context, activeNotice.apkDownloadUrl) },
+            onDismiss = {
+                showUpdateDialog = false
+                AppUpdateManager.dismissNotice(context, activeNotice)
+            },
         )
     }
 
@@ -943,6 +1181,8 @@ fun ProfNeetApp() {
             onRefreshAi = { AdminMonitor.refreshAiManagement(silent = false) },
             onTestAi = { provider -> AdminMonitor.testAiProviders(provider) },
             onUpdateAiConfig = { patch -> AdminMonitor.updateAiConfig(patch) },
+            onRefreshAppConfig = { AdminMonitor.refreshAppConfig(silent = true) },
+            onUpdateAppConfig = { patch -> AdminMonitor.updateAppConfig(patch) },
             onRunSelfTest = { AdminMonitor.runLiveSelfTest() },
             onSendTestAlert = { AdminMonitor.sendTestAlert() },
             onManageUser = { id, action -> AdminMonitor.manageUser(id, action) },
@@ -954,11 +1194,30 @@ fun ProfNeetApp() {
     if (showPaywallSheet) {
         SubscriptionPaywallSheet(
             state = subscriptionState,
-            onOpenCheckout = { ctx -> billingManager.openCheckout(ctx) },
+            onOpenCheckout = { ctx ->
+                AdminMonitor.reportActivity(
+                    context = ctx,
+                    email = googleAuthState.email,
+                    screen = "Paywall",
+                    action = "Opened checkout from sheet",
+                    force = true,
+                )
+                billingManager.openCheckout(ctx)
+            },
             onVerifyPayment = { id -> billingManager.verifySubscription(id) },
             onDismiss = {
                 billingManager.clearTransientMessage()
                 showPaywallSheet = false
+            },
+            onSubmitUnpaidReason = { reason ->
+                AdminMonitor.reportActivity(
+                    context = context,
+                    email = googleAuthState.email,
+                    screen = "Paywall",
+                    action = "Shared unpaid feedback",
+                    unpaidReason = reason,
+                    force = true,
+                )
             },
         )
     }

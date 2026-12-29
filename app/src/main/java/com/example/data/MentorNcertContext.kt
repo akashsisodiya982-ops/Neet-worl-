@@ -6,6 +6,8 @@ package com.example.data
  * that exact section with Prof. NEET.
  */
 data class MentorNcertContext(
+    val subject: NeetSubject? = null,
+    val classLevel: Int? = null,
     val chapter: NcertChapterItem? = null,
     val topic: String = "",
     val pdfUri: String? = null,
@@ -23,7 +25,13 @@ data class MentorNcertContext(
         get() = extractedText.isNotBlank()
 
     val isActive: Boolean
-        get() = chapter != null || pdfUri != null || topic.isNotBlank() || hasPdfText
+        get() = subject != null || classLevel != null || chapter != null || pdfUri != null || topic.isNotBlank() || hasPdfText
+
+    val effectiveSubject: NeetSubject?
+        get() = chapter?.subject?.takeIf { it != NeetSubject.GENERAL } ?: subject?.takeIf { it != NeetSubject.GENERAL }
+
+    val effectiveClassLevel: Int?
+        get() = chapter?.classLevel ?: classLevel?.takeIf { it == 11 || it == 12 }
 
     val pageLabel: String
         get() {
@@ -34,20 +42,31 @@ data class MentorNcertContext(
 
     val shortBadgeLabel: String
         get() = when {
-            chapter != null && hasPdfText -> "${chapter.subject.shortLabel} Ch ${chapter.chapterNo} • $pageLabel"
-            chapter != null && topic.isNotBlank() -> "${chapter.subject.shortLabel} Ch ${chapter.chapterNo} • ${topic.take(18)}"
-            chapter != null -> "Class ${chapter.classLevel} ${chapter.subject.shortLabel} Ch ${chapter.chapterNo}"
+            chapter != null && hasPdfText -> "Class ${chapter.classLevel} ${chapter.subject.shortLabel} Ch ${chapter.chapterNo} • $pageLabel"
+            chapter != null && topic.isNotBlank() -> "Class ${chapter.classLevel} ${chapter.subject.shortLabel} Ch ${chapter.chapterNo} • ${topic.take(14)}"
+            chapter != null -> "Class ${chapter.classLevel} ${chapter.subject.shortLabel} • Ch ${chapter.chapterNo}"
             hasPdfText -> "${pdfName?.removeSuffix(".pdf")?.take(16) ?: "NCERT PDF"} • $pageLabel"
             pdfUri != null -> pdfName?.removeSuffix(".pdf")?.take(22) ?: "NCERT PDF"
+            effectiveSubject != null && effectiveClassLevel != null -> "Class $effectiveClassLevel • ${effectiveSubject!!.label}"
+            effectiveSubject != null -> effectiveSubject!!.label
+            effectiveClassLevel != null -> "Class $effectiveClassLevel NCERT"
             else -> topic.take(24)
         }
 
     val detailSubtitle: String
         get() = buildString {
             if (chapter != null) {
-                append(chapter.title)
-            } else if (!pdfName.isNullOrBlank()) {
-                append(pdfName)
+                append("Class ${chapter.classLevel} ${chapter.subject.label} • Ch ${chapter.chapterNo}: ${chapter.title}")
+            } else {
+                if (effectiveClassLevel != null) append("Class $effectiveClassLevel")
+                if (effectiveSubject != null) {
+                    if (isNotEmpty()) append(" • ")
+                    append(effectiveSubject!!.label)
+                }
+                if (!pdfName.isNullOrBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(pdfName)
+                }
             }
             if (hasPdfText) {
                 if (isNotEmpty()) append(" • ")
@@ -71,6 +90,10 @@ data class MentorNcertContext(
             if (chapter != null) {
                 appendLine("Book Reference: NCERT Class ${chapter.classLevel} ${chapter.subject.label}, ${chapter.bookPart}, Chapter ${chapter.chapterNo}: ${chapter.title} (Unit: ${chapter.unitName})")
                 appendLine("Known Chapter Trap Hint: ${chapter.trapHint}")
+            } else if (effectiveSubject != null || effectiveClassLevel != null) {
+                val clsText = effectiveClassLevel?.let { "Class $it " } ?: "Class 11 & 12 "
+                val subjText = effectiveSubject?.label ?: "PCB"
+                appendLine("Selected NCERT Scope: $clsText$subjText")
             }
             if (topic.isNotBlank()) {
                 appendLine("Student's Focus Topic / Instruction: ${topic.trim().take(240)}")

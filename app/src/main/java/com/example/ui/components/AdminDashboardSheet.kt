@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +52,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +74,7 @@ import com.example.admin.AdminAlertItem
 import com.example.admin.AdminSummary
 import com.example.admin.AdminUiState
 import com.example.admin.AdminUserEntry
+import com.example.admin.RemoteAppConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,10 +82,11 @@ import java.util.Locale
 private val AdminTabs = listOf("Overview", "Users", "Alerts", "AI", "Controls")
 private val UserFilters = listOf(
     "ALL" to "All",
+    "NO_PAYMENT" to "Unpaid",
+    "TRIAL_EXPIRED" to "Expired/Left",
+    "REVOKED" to "Paused",
     "MONTHLY_ACTIVE" to "₹100 Paid",
     "TRIAL_ACTIVE" to "₹10 Trial",
-    "TRIAL_EXPIRED" to "Expired/Left",
-    "NO_PAYMENT" to "Unpaid",
 )
 
 @Composable
@@ -91,6 +96,8 @@ fun AdminDashboardScreen(
     onRefreshAi: () -> Unit = {},
     onTestAi: (String) -> Unit = {},
     onUpdateAiConfig: (Map<String, Any>) -> Unit = {},
+    onRefreshAppConfig: () -> Unit = {},
+    onUpdateAppConfig: (Map<String, Any>) -> Unit = {},
     onRunSelfTest: () -> Unit,
     onSendTestAlert: () -> Unit,
     onManageUser: (String, String) -> Unit,
@@ -107,6 +114,7 @@ fun AdminDashboardScreen(
     LaunchedEffect(Unit) {
         onRefresh()
         onRefreshAi()
+        onRefreshAppConfig()
     }
 
     val summary = state.summary
@@ -272,6 +280,8 @@ fun AdminDashboardScreen(
                             },
                         )
                         4 -> controlsContent(
+                            appConfig = state.appConfig,
+                            onUpdateAppConfig = onUpdateAppConfig,
                             manualEmail = manualEmail,
                             onEmailChange = { manualEmail = it },
                             isMutating = state.isMutating,
@@ -331,6 +341,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
             KpiCard("₹100 Monthly", s.monthlyPaidCount.toString(), "Upgraded paid", Modifier.weight(1f))
             KpiCard("Est. Revenue", "₹${s.estimatedRevenueInr}", "Based on plans", Modifier.weight(1f))
         }
+    }
+    item {
+        UnpaidFunnelCard(summary = summary)
     }
     item {
         Surface(
@@ -425,7 +438,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
         val matchesQuery = q.isEmpty() ||
             u.email.lowercase().contains(q) ||
             u.displayName.lowercase().contains(q) ||
-            u.paymentId.lowercase().contains(q)
+            u.paymentId.lowercase().contains(q) ||
+            u.platform.lowercase().contains(q) ||
+            u.lastScreen.lowercase().contains(q) ||
+            u.lastAction.lowercase().contains(q) ||
+            u.unpaidReason.lowercase().contains(q)
         matchesFilter && matchesQuery
     }
     if (filtered.isEmpty()) {
@@ -494,6 +511,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.alertsContent(
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
+    appConfig: RemoteAppConfig,
+    onUpdateAppConfig: (Map<String, Any>) -> Unit,
     manualEmail: String,
     onEmailChange: (String) -> Unit,
     isMutating: Boolean,
@@ -502,6 +521,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
     onSendTestAlert: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
+    item {
+        FeatureKillSwitchesCard(
+            appConfig = appConfig,
+            isMutating = isMutating,
+            onUpdateAppConfig = onUpdateAppConfig,
+        )
+    }
+    item {
+        AppUpdatePublisherCard(
+            appConfig = appConfig,
+            isMutating = isMutating,
+            onUpdateAppConfig = onUpdateAppConfig,
+        )
+    }
     item {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -531,12 +564,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("+31d ₹100") }
                 }
-                OutlinedButton(
-                    onClick = { onManageUser(manualEmail, "revoke") },
-                    enabled = !isMutating && manualEmail.contains("@"),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) { Text("Pause / Revoke Access") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onManageUser(manualEmail, "revoke") },
+                        enabled = !isMutating && manualEmail.contains("@"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("Pause User") }
+                    Button(
+                        onClick = { onManageUser(manualEmail, "unpause") },
+                        enabled = !isMutating && manualEmail.contains("@"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_manual_unpause_button"),
+                    ) { Text("Unpause") }
+                }
             }
         }
     }
@@ -620,6 +663,101 @@ private fun SelfTestCard(state: AdminUiState, onRunSelfTest: () -> Unit) {
 }
 
 @Composable
+private fun UnpaidFunnelCard(summary: AdminSummary) {
+    val f = summary.funnelStats
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Live Unpaid Funnel (App vs Website)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FunnelMiniStat("App", f.appUsers.toString(), Modifier.weight(1f))
+                FunnelMiniStat("Website", f.webVisitors.toString(), Modifier.weight(1f))
+                FunnelMiniStat("App+Web", f.bothPlatforms.toString(), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FunnelMiniStat("Checkout Left", f.openedCheckoutUnpaid.toString(), Modifier.weight(1f))
+                FunnelMiniStat("Pricing Views", f.viewedPaywallUnpaid.toString(), Modifier.weight(1f))
+                FunnelMiniStat("Paused", f.pausedUsers.toString(), Modifier.weight(1f))
+            }
+            if (f.topUnpaidReasons.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Why Users Haven't Paid (Real Signals)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                val maxReason = f.topUnpaidReasons.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+                f.topUnpaidReasons.entries.forEach { (reason, count) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "$count",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((count.toFloat() / maxReason.toFloat()).coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.tertiary),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "No unpaid activity events tracked yet — new App & Website visits will appear here live.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FunnelMiniStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+@Composable
 private fun UserAdminCard(
     user: AdminUserEntry,
     isMutating: Boolean,
@@ -636,7 +774,12 @@ private fun UserAdminCard(
         "TRIAL_ACTIVE" -> "₹10 TRIAL"
         "TRIAL_EXPIRED" -> "EXPIRED / LEFT"
         "REVOKED" -> "PAUSED"
-        else -> "UNPAID"
+        else -> if (user.isAnonymousVisitor) "VISITOR" else "UNPAID"
+    }
+    val platformColor = when (user.platform) {
+        "APP+WEB" -> MaterialTheme.colorScheme.tertiary
+        "WEB" -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.primary
     }
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -645,15 +788,78 @@ private fun UserAdminCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(user.displayName.ifBlank { user.email }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(user.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        user.displayName.ifBlank { user.email },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (user.isAnonymousVisitor) "Not signed in yet • ${user.email.removePrefix("visitor:")}" else user.email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(shape = RoundedCornerShape(50), color = platformColor.copy(alpha = 0.14f)) {
+                    Text(
+                        user.platform,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = platformColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    )
                 }
                 Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f)) {
-                    Text(statusLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = statusColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Text(
+                        statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                 }
             }
+
+            if (user.lastScreen.isNotBlank() || user.lastAction.isNotBlank()) {
+                val activityParts = listOfNotNull(
+                    user.lastScreen.takeIf { it.isNotBlank() }?.let { "Where: $it" },
+                    user.lastAction.takeIf { it.isNotBlank() }?.let { "Activity: $it" },
+                ).joinToString(" • ")
+                Text(
+                    text = activityParts,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            if (user.unpaidReason.isNotBlank()) {
+                val isUserFeedback = user.unpaidFeedback.isNotBlank()
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isUserFeedback) {
+                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = (if (isUserFeedback) "User reason: " else "Why unpaid: ") +
+                            user.unpaidReason +
+                            (if (user.checkoutAttempts > 0) " (Checkout ×${user.checkoutAttempts})" else ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isUserFeedback) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
             Text(
                 text = "Source: ${user.source} • Seen: ${formatAdminTime(user.lastSeenMs)}" +
                     (if (user.appVersion.isNotBlank()) " • v${user.appVersion}" else "") +
@@ -661,26 +867,47 @@ private fun UserAdminCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { onManageUser(user.email, "grant_trial") },
-                    enabled = !isMutating,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("+10d", style = MaterialTheme.typography.labelMedium) }
-                OutlinedButton(
-                    onClick = { onManageUser(user.email, "grant_monthly") },
-                    enabled = !isMutating,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("+31d ₹100", style = MaterialTheme.typography.labelMedium) }
-                OutlinedButton(
-                    onClick = { onManageUser(user.email, "revoke") },
-                    enabled = !isMutating,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Pause", style = MaterialTheme.typography.labelMedium) }
+
+            if (!user.isAnonymousVisitor) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onManageUser(user.email, "grant_trial") },
+                        enabled = !isMutating,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("+10d", style = MaterialTheme.typography.labelMedium) }
+                    OutlinedButton(
+                        onClick = { onManageUser(user.email, "grant_monthly") },
+                        enabled = !isMutating,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("+31d ₹100", style = MaterialTheme.typography.labelMedium) }
+                    if (user.status == "REVOKED") {
+                        Button(
+                            onClick = { onManageUser(user.email, "unpause") },
+                            enabled = !isMutating,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_user_unpause_button"),
+                        ) {
+                            Text(
+                                text = if (user.pausedRemainingDays > 0) "Unpause (${user.pausedRemainingDays}d)" else "Unpause",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onManageUser(user.email, "revoke") },
+                            enabled = !isMutating,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) { Text("Pause", style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
             }
         }
     }

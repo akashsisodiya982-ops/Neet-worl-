@@ -17,9 +17,12 @@ const MAX_ALERTS = 40;
 const MAX_USERS_RETURNED = 200;
 const MAX_BODY_BYTES = 16384;
 const USER_TTL_SECONDS = 400 * 24 * 60 * 60;
+const VISITOR_TTL_SECONDS = 30 * 24 * 60 * 60;
+const MAX_VISITORS_LISTED = 80;
 const TRIAL_DURATION_MS = 10 * 24 * 60 * 60 * 1000;
 const MONTHLY_DURATION_MS = 31 * 24 * 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const VISITOR_ID_RE = /^[A-Za-z0-9_-]{6,48}$/;
 const VALID_SOURCES = new Set([
   "instagram",
   "facebook",
@@ -38,6 +41,10 @@ export async function handleTelemetryOrAdmin(request, env, ctx, path, helpers) {
 
   if (request.method === "POST" && path === "/telemetry/user") {
     return handleUserHeartbeat(request, env, jsonResponse, readBodyLimited);
+  }
+
+  if (request.method === "POST" && path === "/telemetry/event") {
+    return handleActivityEvent(request, env, jsonResponse, readBodyLimited);
   }
 
   if (request.method === "POST" && path === "/telemetry/issue") {
@@ -114,11 +121,14 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
       : source || existing?.source || "unknown";
 
   const record = {
+    ...(existing || {}),
     email,
     displayName: displayName || existing?.displayName || "",
     source: finalSource,
     appVersion: appVersion || existing?.appVersion || "",
     deviceModel: deviceModel || existing?.deviceModel || "",
+    platforms: mergePlatforms(existing?.platforms, "APP"),
+    lastPlatform: "APP",
     firstSeenMs,
     lastSeenMs: now,
   };
@@ -128,6 +138,81 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
   });
 
   return jsonResponse({ ok: true, source: finalSource }, 200);
+}
+
+async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) {
+  if (!env || !env.SUBSCRIPTIONS) {
+    return jsonResponse({ ok: false, error: "Storage unavailable" }, 500);
+  }
+
+  const raw = await readBodyLimited(request, MAX_BODY_BYTES);
+  if (raw === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+  }
+
+  const email = normalizeEmail(body?.email);
+  const rawVisitor = typeof body?.visitorId === "string" ? body.visitorId.trim() : "";
+  const visitorId = VISITOR_ID_RE.test(rawVisitor) ? rawVisitor : "";
+  if (!email && !visitorId) {
+    return jsonResponse({ ok: false, error: "Missing email or visitorId" }, 400);
+  }
+
+  const platform = String(body?.platform || "APP").toUpperCase() === "WEB" ? "WEB" : "APP";
+  const screen = cleanString(body?.screen, 60);
+  const action = cleanString(body?.action, 100);
+  const unpaidReason = cleanString(body?.unpaidReason, 80);
+  const rawSource = String(body?.source || "").trim().toLowerCase();
+  const source = VALID_SOURCES.has(rawSource) ? rawSource : platform === "WEB" ? "website" : "";
+  const appVersion = cleanString(body?.appVersion, 24);
+  const now = Date.now();
+
+  const lowerEvent = `${screen} ${action}`.toLowerCase();
+  const isPaywallView =
+    lowerEvent.includes("paywall") ||
+    lowerEvent.includes("pricing") ||
+    lowerEvent.includes("trial plan");
+  const isCheckoutAttempt =
+    lowerEvent.includes("checkout") ||
+    lowerEvent.includes("start trial") ||
+    lowerEvent.includes("razorpay") ||
+    lowerEvent.includes("opened ₹");
+
+  const key = email ? `user:${email}` : `visitor:${visitorId}`;
+  const existing = (await env.SUBSCRIPTIONS.get(key, "json")) || null;
+  const firstSeenMs =
+    existing && Number.isFinite(existing.firstSeenMs) ? existing.firstSeenMs : now;
+  const finalSource =
+    existing && existing.source && existing.source !== "unknown"
+      ? existing.source
+      : source || existing?.source || "unknown";
+
+  const record = {
+    ...(existing || {}),
+    ...(email ? { email } : { visitorId, isAnonymousVisitor: true }),
+    displayName: existing?.displayName || (email ? "" : `Website Visitor #${visitorId.slice(-4).toUpperCase()}`),
+    source: finalSource,
+    appVersion: appVersion || existing?.appVersion || "",
+    platforms: mergePlatforms(existing?.platforms, platform),
+    lastPlatform: platform,
+    lastScreen: screen || existing?.lastScreen || "",
+    lastAction: action || existing?.lastAction || "",
+    unpaidFeedback: unpaidReason || existing?.unpaidFeedback || "",
+    paywallViews: Number(existing?.paywallViews || 0) + (isPaywallView ? 1 : 0),
+    checkoutAttempts: Number(existing?.checkoutAttempts || 0) + (isCheckoutAttempt ? 1 : 0),
+    firstSeenMs,
+    lastSeenMs: now,
+  };
+
+  await env.SUBSCRIPTIONS.put(key, JSON.stringify(record), {
+    expirationTtl: email ? USER_TTL_SECONDS : VISITOR_TTL_SECONDS,
+  });
+
+  return jsonResponse({ ok: true, platform, keyType: email ? "user" : "visitor" }, 200);
 }
 
 async function handleReportIssue(request, env, ctx, jsonResponse, readBodyLimited) {
@@ -244,9 +329,10 @@ async function handleAdminSummary(env, jsonResponse) {
   }
 
   const now = Date.now();
-  const [userKeys, emailKeys, rawAlerts] = await Promise.all([
+  const [userKeys, emailKeys, visitorKeys, rawAlerts] = await Promise.all([
     listAllKeys(env.SUBSCRIPTIONS, "user:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "email:", 500),
+    listAllKeys(env.SUBSCRIPTIONS, "visitor:", MAX_VISITORS_LISTED),
     env.SUBSCRIPTIONS.get(ALERTS_KV_KEY, "json"),
   ]);
 
@@ -261,19 +347,32 @@ async function handleAdminSummary(env, jsonResponse) {
   );
   for (const item of userRecords) {
     if (!item || !item.email) continue;
+    const d = item.data;
+    const platforms = normalizePlatformArray(d.platforms, d.lastPlatform || "APP");
     userMap.set(item.email, {
       email: item.email,
-      displayName: item.data.displayName || "",
-      source: item.data.source || "unknown",
-      appVersion: item.data.appVersion || "",
-      firstSeenMs: Number(item.data.firstSeenMs || 0),
-      lastSeenMs: Number(item.data.lastSeenMs || 0),
+      displayName: d.displayName || "",
+      source: d.source || "unknown",
+      appVersion: d.appVersion || "",
+      firstSeenMs: Number(d.firstSeenMs || 0),
+      lastSeenMs: Number(d.lastSeenMs || 0),
       status: "NO_PAYMENT",
       plan: "Not Paid",
       expiresAtMs: 0,
       paymentId: "",
       hasMonthly: false,
       hasTrial: false,
+      platforms,
+      platform: formatPlatformBadge(platforms),
+      lastScreen: d.lastScreen || "",
+      lastAction: d.lastAction || "",
+      unpaidFeedback: d.unpaidFeedback || "",
+      paywallViews: Number(d.paywallViews || 0),
+      checkoutAttempts: Number(d.checkoutAttempts || 0),
+      isAnonymousVisitor: false,
+      subSource: "",
+      pausedRemainingMs: 0,
+      pausedPrevExpiresAtMs: 0,
     });
   }
 
@@ -307,6 +406,17 @@ async function handleAdminSummary(env, jsonResponse) {
       paymentId: "",
       hasMonthly: false,
       hasTrial: false,
+      platforms: ["APP"],
+      platform: "APP",
+      lastScreen: "",
+      lastAction: "",
+      unpaidFeedback: "",
+      paywallViews: 0,
+      checkoutAttempts: 0,
+      isAnonymousVisitor: false,
+      subSource: "",
+      pausedRemainingMs: 0,
+      pausedPrevExpiresAtMs: 0,
     };
 
     const updatedAtMs = Number(sub.updatedAtMs || 0);
@@ -315,6 +425,9 @@ async function handleAdminSummary(env, jsonResponse) {
     existing.expiresAtMs = expiresAtMs;
     existing.paymentId = typeof sub.paymentId === "string" ? sub.paymentId : existing.paymentId;
     existing.plan = planStr || existing.plan;
+    existing.subSource = String(sub.source || "");
+    existing.pausedRemainingMs = Number(sub.pausedRemainingMs || 0);
+    existing.pausedPrevExpiresAtMs = Number(sub.pausedPrevExpiresAtMs || 0);
 
     if (active && isMonthly) {
       existing.status = "MONTHLY_ACTIVE";
@@ -334,7 +447,46 @@ async function handleAdminSummary(env, jsonResponse) {
     userMap.set(item.email, existing);
   }
 
-  const allUsers = [...userMap.values()].sort(
+  // Merge anonymous website visitors (no fake email addresses)
+  const visitorRecords = await Promise.all(
+    visitorKeys.map(async (k) => {
+      const data = await env.SUBSCRIPTIONS.get(k.name, "json");
+      return data ? { id: k.name.slice("visitor:".length), data } : null;
+    })
+  );
+  const anonVisitors = [];
+  for (const item of visitorRecords) {
+    if (!item || !item.id) continue;
+    const d = item.data;
+    const platforms = normalizePlatformArray(d.platforms, "WEB");
+    anonVisitors.push({
+      email: `visitor:${item.id}`,
+      displayName: d.displayName || `Website Visitor #${item.id.slice(-4).toUpperCase()}`,
+      source: d.source || "website",
+      appVersion: d.appVersion || "Web",
+      firstSeenMs: Number(d.firstSeenMs || 0),
+      lastSeenMs: Number(d.lastSeenMs || 0),
+      status: "NO_PAYMENT",
+      plan: "Website Visitor",
+      expiresAtMs: 0,
+      paymentId: "",
+      hasMonthly: false,
+      hasTrial: false,
+      platforms,
+      platform: formatPlatformBadge(platforms),
+      lastScreen: d.lastScreen || "Website Home",
+      lastAction: d.lastAction || "Browsing website",
+      unpaidFeedback: d.unpaidFeedback || "",
+      paywallViews: Number(d.paywallViews || 0),
+      checkoutAttempts: Number(d.checkoutAttempts || 0),
+      isAnonymousVisitor: true,
+      subSource: "",
+      pausedRemainingMs: 0,
+      pausedPrevExpiresAtMs: 0,
+    });
+  }
+
+  const allUsers = [...userMap.values(), ...anonVisitors].sort(
     (a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0)
   );
 
@@ -343,6 +495,12 @@ async function handleAdminSummary(env, jsonResponse) {
   let monthlyPaidCount = 0;
   let neverPaidCount = 0;
   let revokedCount = 0;
+  let appUsers = 0;
+  let webVisitors = 0;
+  let bothPlatforms = 0;
+  let openedCheckoutUnpaid = 0;
+  let viewedPaywallUnpaid = 0;
+  const reasonCounts = {};
   const trafficSources = {
     instagram: 0,
     facebook: 0,
@@ -354,15 +512,42 @@ async function handleAdminSummary(env, jsonResponse) {
   };
 
   for (const u of allUsers) {
+    u.unpaidReason = deriveUnpaidReason(u, now);
+    u.canUnpause =
+      u.status === "REVOKED" &&
+      (u.pausedRemainingMs > 0 || u.pausedPrevExpiresAtMs > now);
+    u.pausedRemainingDays =
+      u.status === "REVOKED" && u.pausedRemainingMs > 0
+        ? Math.max(1, Math.ceil(u.pausedRemainingMs / (24 * 60 * 60 * 1000)))
+        : 0;
+
     if (u.status === "MONTHLY_ACTIVE") monthlyPaidCount++;
     else if (u.status === "TRIAL_ACTIVE") trialActiveCount++;
     else if (u.status === "TRIAL_EXPIRED") trialExpiredChurnedCount++;
     else if (u.status === "REVOKED") revokedCount++;
     else neverPaidCount++;
 
+    if (u.platform === "APP+WEB") bothPlatforms++;
+    else if (u.platform === "WEB") webVisitors++;
+    else appUsers++;
+
+    if (u.status !== "MONTHLY_ACTIVE" && u.status !== "TRIAL_ACTIVE") {
+      if (u.checkoutAttempts > 0) openedCheckoutUnpaid++;
+      if (u.paywallViews > 0) viewedPaywallUnpaid++;
+      if (u.unpaidReason) {
+        reasonCounts[u.unpaidReason] = (reasonCounts[u.unpaidReason] || 0) + 1;
+      }
+    }
+
     const src = VALID_SOURCES.has(u.source) ? u.source : "unknown";
     trafficSources[src] = (trafficSources[src] || 0) + 1;
   }
+
+  const topUnpaidReasons = Object.fromEntries(
+    Object.entries(reasonCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+  );
 
   const alerts = Array.isArray(rawAlerts) ? rawAlerts : [];
   const unresolvedAlertCount = alerts.filter((a) => a && a.resolved !== true).length;
@@ -392,6 +577,15 @@ async function handleAdminSummary(env, jsonResponse) {
         revokedCount,
         estimatedRevenueInr,
       },
+      funnelStats: {
+        appUsers,
+        webVisitors,
+        bothPlatforms,
+        openedCheckoutUnpaid,
+        viewedPaywallUnpaid,
+        pausedUsers: revokedCount,
+        topUnpaidReasons,
+      },
       trafficSources,
       health,
       unresolvedAlertCount,
@@ -406,6 +600,16 @@ async function handleAdminSummary(env, jsonResponse) {
         expiresAtMs: u.expiresAtMs,
         lastSeenMs: u.lastSeenMs,
         paymentId: u.paymentId,
+        platform: u.platform,
+        lastScreen: u.lastScreen,
+        lastAction: u.lastAction,
+        unpaidReason: u.unpaidReason,
+        unpaidFeedback: u.unpaidFeedback,
+        checkoutAttempts: u.checkoutAttempts,
+        paywallViews: u.paywallViews,
+        isAnonymousVisitor: u.isAnonymousVisitor,
+        canUnpause: u.canUnpause,
+        pausedRemainingDays: u.pausedRemainingDays,
       })),
     },
     200
@@ -451,6 +655,10 @@ async function handleAdminManageUser(
         autoRenew: false,
         plan,
         expiresAtMs,
+        pausedRemainingMs: 0,
+        pausedPrevExpiresAtMs: 0,
+        pausedPrevPlan: "",
+        pausedAtMs: 0,
         updatedAtMs: now,
         source: isMonthly ? "admin_grant_monthly" : "admin_grant_trial",
         linkedKeys: [primaryKey],
@@ -471,6 +679,72 @@ async function handleAdminManageUser(
       "Access paused by administrator. Contact Support (+91 88189 07515)."
     );
     return jsonResponse({ ok: true, action, email }, 200);
+  }
+
+  if (action === "unpause" || action === "resume") {
+    const existing = await env.SUBSCRIPTIONS.get(primaryKey, "json");
+    if (!existing) {
+      return jsonResponse(
+        { ok: false, error: "No paused plan found for this user. Use +10d Trial or +31d Monthly." },
+        404
+      );
+    }
+
+    const pausedRemainingMs = Number(existing.pausedRemainingMs || 0);
+    const pausedPrevExpiresAtMs = Number(existing.pausedPrevExpiresAtMs || 0);
+    let restoredExpiresAtMs = 0;
+    if (pausedRemainingMs > 0) {
+      restoredExpiresAtMs = now + pausedRemainingMs;
+    } else if (pausedPrevExpiresAtMs > now) {
+      restoredExpiresAtMs = pausedPrevExpiresAtMs;
+    } else {
+      return jsonResponse(
+        {
+          ok: false,
+          error: "No remaining days left on paused plan — use +10d Trial or +31d Monthly.",
+        },
+        400
+      );
+    }
+
+    const restoredPlan = existing.pausedPrevPlan || existing.plan || "Prof. NEET Pro (Trial)";
+    const keys =
+      Array.isArray(existing.linkedKeys) && existing.linkedKeys.length > 0
+        ? existing.linkedKeys
+        : [primaryKey];
+
+    await saveSubscriptionRecord(
+      env.SUBSCRIPTIONS,
+      keys,
+      {
+        ...existing,
+        active: true,
+        plan: restoredPlan,
+        expiresAtMs: restoredExpiresAtMs,
+        pausedRemainingMs: 0,
+        pausedPrevExpiresAtMs: 0,
+        pausedPrevPlan: "",
+        pausedAtMs: 0,
+        message: "",
+        updatedAtMs: now,
+        source: "admin_unpause",
+        linkedKeys: keys,
+      },
+      false
+    );
+
+    const restoredDays = Math.max(1, Math.ceil((restoredExpiresAtMs - now) / (24 * 60 * 60 * 1000)));
+    return jsonResponse(
+      {
+        ok: true,
+        action: "unpause",
+        email,
+        plan: restoredPlan,
+        expiresAtMs: restoredExpiresAtMs,
+        restoredDays,
+      },
+      200
+    );
   }
 
   return jsonResponse({ ok: false, error: "Invalid action" }, 400);
@@ -646,3 +920,40 @@ function decodeBase64UrlToBytes(str) {
 function decodeBase64UrlToString(str) {
   return new TextDecoder().decode(decodeBase64UrlToBytes(str));
 }
+
+function mergePlatforms(existingPlatforms, nextPlatform) {
+  const set = new Set(Array.isArray(existingPlatforms) ? existingPlatforms : []);
+  if (nextPlatform === "APP" || nextPlatform === "WEB") set.add(nextPlatform);
+  return [...set];
+}
+
+function normalizePlatformArray(existingPlatforms, fallback) {
+  const arr = mergePlatforms(existingPlatforms, fallback);
+  return arr.length > 0 ? arr : ["APP"];
+}
+
+function formatPlatformBadge(platforms) {
+  const hasApp = platforms.includes("APP");
+  const hasWeb = platforms.includes("WEB");
+  if (hasApp && hasWeb) return "APP+WEB";
+  if (hasWeb) return "WEB";
+  return "APP";
+}
+
+function deriveUnpaidReason(u, now) {
+  if (u.status === "MONTHLY_ACTIVE" || u.status === "TRIAL_ACTIVE") return "";
+  if (u.unpaidFeedback) return u.unpaidFeedback;
+  if (u.status === "REVOKED") {
+    return u.subSource === "refund.processed"
+      ? "Payment refunded"
+      : "Access paused by Admin";
+  }
+  if (u.status === "TRIAL_EXPIRED") return "Trial expired — recharge due";
+  if (u.checkoutAttempts > 0) return "Checkout opened, payment not completed";
+  if (u.paywallViews > 0) return "Viewed paywall / pricing";
+  if (u.isAnonymousVisitor) return "Browsing website (not signed in)";
+  if (u.expiresAtMs > 0 && u.expiresAtMs <= now) return "Trial expired — recharge due";
+  return "Exploring app";
+}
+
+export { handleAdminSummary, handleAdminManageUser, deriveUnpaidReason };

@@ -174,6 +174,63 @@ object AdminMonitor {
         }
     }
 
+    private var lastActivityKey: String = ""
+    private var lastActivityTimeMs: Long = 0L
+
+    fun reportActivity(
+        context: Context,
+        email: String,
+        screen: String,
+        action: String,
+        unpaidReason: String = "",
+        force: Boolean = false,
+    ) {
+        val cleanEmail = email.trim().lowercase()
+        val hasEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@")
+        val appCtx = context.applicationContext ?: context
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val source = prefs.getString(KEY_SOURCE, "").orEmpty().ifBlank { "unknown" }
+
+        val now = System.currentTimeMillis()
+        val key = "$screen::$action::$unpaidReason"
+        if (!force && unpaidReason.isBlank() && key == lastActivityKey && now - lastActivityTimeMs < 30_000L) {
+            return
+        }
+        lastActivityKey = key
+        lastActivityTimeMs = now
+
+        val visitorId = if (!hasEmail) {
+            val existing = prefs.getString("anon_app_visitor_id", null)
+            if (!existing.isNullOrBlank()) {
+                existing
+            } else {
+                val created = "app_${java.util.UUID.randomUUID().toString().replace("-", "").take(12)}"
+                prefs.edit { putString("anon_app_visitor_id", created) }
+                created
+            }
+        } else ""
+
+        scope.launch {
+            runCatching {
+                val payload = JSONObject().apply {
+                    if (hasEmail) put("email", cleanEmail) else put("visitorId", visitorId)
+                    put("platform", "APP")
+                    put("screen", screen.take(60))
+                    put("action", action.take(100))
+                    put("source", source)
+                    put("appVersion", BuildConfig.VERSION_NAME)
+                    if (unpaidReason.isNotBlank()) put("unpaidReason", unpaidReason.take(80))
+                }
+                httpRequest(
+                    urlStr = "${backendBaseUrl()}/telemetry/event",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = null,
+                )
+            }.onFailure { Log.w(TAG, "Activity report skipped: ${it.message}") }
+        }
+    }
+
     fun reportIssue(
         feature: String,
         message: String,
@@ -303,6 +360,11 @@ object AdminMonitor {
                 val label = when (action) {
                     "grant_trial" -> "Granted 10-day Trial to ${identifier.trim()}"
                     "grant_monthly" -> "Granted 31-day ₹100 Monthly Plan to ${identifier.trim()}"
+                    "unpause", "resume" -> {
+                        val days = runCatching { JSONObject(body).optInt("restoredDays", 0) }.getOrDefault(0)
+                        if (days > 0) "Unpaused ${identifier.trim()} ($days day(s) restored)"
+                        else "Unpaused & reactivated ${identifier.trim()}"
+                    }
                     else -> "Access paused for ${identifier.trim()}"
                 }
                 _state.value = _state.value.copy(isMutating = false, statusMessage = label)
@@ -552,6 +614,87 @@ object AdminMonitor {
         }
     }
 
+    fun refreshAppConfig(silent: Boolean = false) {
+        scope.launch {
+            try {
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/app/config",
+                    method = "GET",
+                    bodyJson = null,
+                    bearerToken = null,
+                )
+                if (code !in 200..299 || body.isBlank()) {
+                    if (!silent) {
+                        _state.value = _state.value.copy(
+                            errorMessage = "App config fetch failed (HTTP $code).",
+                        )
+                    }
+                    return@launch
+                }
+                val obj = JSONObject(body)
+                val cfgObj = obj.optJSONObject("appConfig") ?: obj
+                val cfg = com.example.data.AppUpdateManager.parseConfig(cfgObj)
+                com.example.data.AppUpdateManager.applyRemoteConfig(appContextRef, cfg)
+                _state.value = _state.value.copy(appConfig = cfg)
+            } catch (e: Exception) {
+                if (!silent) {
+                    _state.value = _state.value.copy(
+                        errorMessage = "App config error: ${e.localizedMessage ?: "Network error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateAppConfig(patch: Map<String, Any>) {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        if (!isAdminEmail(currentUser.email)) return
+        _state.value = _state.value.copy(isMutating = true, errorMessage = null, statusMessage = null)
+        scope.launch {
+            try {
+                val token = currentUser.getIdToken(false).await().token
+                    ?: throw IllegalStateException("Missing auth token.")
+                val payload = JSONObject()
+                patch.forEach { (k, v) ->
+                    if (v is Map<*, *>) {
+                        val nested = JSONObject()
+                        v.forEach { (nk, nv) ->
+                            if (nk != null && nv != null) nested.put(nk.toString(), nv)
+                        }
+                        payload.put(k, nested)
+                    } else {
+                        payload.put(k, v)
+                    }
+                }
+                val (code, body) = httpRequest(
+                    urlStr = "${backendBaseUrl()}/admin/app/config",
+                    method = "POST",
+                    bodyJson = payload.toString(),
+                    bearerToken = token,
+                )
+                if (code !in 200..299) {
+                    val err = runCatching { JSONObject(body).optString("error") }.getOrDefault("HTTP $code")
+                    _state.value = _state.value.copy(isMutating = false, errorMessage = "App config update failed: $err")
+                    return@launch
+                }
+                val obj = JSONObject(body)
+                val cfgObj = obj.optJSONObject("appConfig") ?: obj
+                val updated = com.example.data.AppUpdateManager.parseConfig(cfgObj)
+                com.example.data.AppUpdateManager.applyRemoteConfig(appContextRef, updated)
+                _state.value = _state.value.copy(
+                    isMutating = false,
+                    appConfig = updated,
+                    statusMessage = "App settings & update alert saved live.",
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isMutating = false,
+                    errorMessage = "App config update error: ${e.localizedMessage ?: "Network error"}",
+                )
+            }
+        }
+    }
+
     private fun parseAiSnapshot(json: JSONObject): AiManagementSnapshot {
         val statsObj = json.optJSONObject("stats") ?: JSONObject()
         val cfgObj = json.optJSONObject("config") ?: JSONObject()
@@ -753,6 +896,8 @@ object AdminMonitor {
 
     private fun parseSummary(json: JSONObject): AdminSummary {
         val statsObj = json.optJSONObject("stats") ?: JSONObject()
+        val funnelObj = json.optJSONObject("funnelStats") ?: JSONObject()
+        val reasonsObj = funnelObj.optJSONObject("topUnpaidReasons") ?: JSONObject()
         val healthObj = json.optJSONObject("health") ?: JSONObject()
         val srcObj = json.optJSONObject("trafficSources") ?: JSONObject()
         val alertsArr = json.optJSONArray("alerts")
@@ -763,6 +908,14 @@ object AdminMonitor {
             while (keys.hasNext()) {
                 val k = keys.next()
                 put(k, srcObj.optInt(k, 0))
+            }
+        }
+
+        val topReasonsMap = buildMap<String, Int> {
+            val keys = reasonsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                put(k, reasonsObj.optInt(k, 0))
             }
         }
 
@@ -804,6 +957,16 @@ object AdminMonitor {
                             expiresAtMs = o.optLong("expiresAtMs", 0L),
                             lastSeenMs = o.optLong("lastSeenMs", 0L),
                             paymentId = o.optString("paymentId"),
+                            platform = o.optString("platform", "APP"),
+                            lastScreen = o.optString("lastScreen"),
+                            lastAction = o.optString("lastAction"),
+                            unpaidReason = o.optString("unpaidReason"),
+                            unpaidFeedback = o.optString("unpaidFeedback"),
+                            checkoutAttempts = o.optInt("checkoutAttempts", 0),
+                            paywallViews = o.optInt("paywallViews", 0),
+                            isAnonymousVisitor = o.optBoolean("isAnonymousVisitor", false),
+                            canUnpause = o.optBoolean("canUnpause", false),
+                            pausedRemainingDays = o.optInt("pausedRemainingDays", 0),
                         )
                     )
                 }
@@ -821,6 +984,15 @@ object AdminMonitor {
                 neverPaidCount = statsObj.optInt("neverPaidCount", 0),
                 revokedCount = statsObj.optInt("revokedCount", 0),
                 estimatedRevenueInr = statsObj.optInt("estimatedRevenueInr", 0),
+            ),
+            funnelStats = UnpaidFunnelStats(
+                appUsers = funnelObj.optInt("appUsers", 0),
+                webVisitors = funnelObj.optInt("webVisitors", 0),
+                bothPlatforms = funnelObj.optInt("bothPlatforms", 0),
+                openedCheckoutUnpaid = funnelObj.optInt("openedCheckoutUnpaid", 0),
+                viewedPaywallUnpaid = funnelObj.optInt("viewedPaywallUnpaid", 0),
+                pausedUsers = funnelObj.optInt("pausedUsers", statsObj.optInt("revokedCount", 0)),
+                topUnpaidReasons = topReasonsMap,
             ),
             trafficSources = sourcesMap,
             health = AdminHealth(

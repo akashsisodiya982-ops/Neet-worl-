@@ -309,6 +309,178 @@
       color: #8fa5b0;
       margin-top: 10px;
     }
+    .feedback-box {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px dashed rgba(78, 205, 196, 0.35);
+    }
+    .feedback-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--teal);
+      margin: 0 0 10px;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .reason-chip {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .reason-chip:hover { border-color: var(--teal); }
+    .reason-chip.selected {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: var(--btn-text);
+      font-weight: 800;
+    }
+    .feedback-thanks {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--gold);
+      font-weight: 600;
+      display: none;
+    }
+    .guide-fab {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 900;
+      min-height: 48px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 2px solid #8ef2ea;
+      background: linear-gradient(135deg, #0d2b35, #144350);
+      color: #f2f6f8;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .guide-fab:hover { filter: brightness(1.1); }
+    .tour-highlight {
+      position: relative;
+      z-index: 850;
+      outline: 3px solid var(--gold) !important;
+      outline-offset: 6px;
+      box-shadow: 0 0 0 8px rgba(245, 190, 79, 0.18), 0 12px 36px rgba(0, 0, 0, 0.55) !important;
+      border-radius: 18px;
+      transition: outline 0.2s ease, box-shadow 0.2s ease;
+    }
+    .tour-card {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      width: min(94vw, 460px);
+      background: #0f2430;
+      border: 2px solid var(--gold);
+      border-radius: 20px;
+      padding: 16px 18px;
+      z-index: 1000;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      display: none;
+    }
+    .tour-card.open { display: block; }
+    .tour-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--gold);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .tour-title {
+      font-size: 17px;
+      font-weight: 800;
+      margin: 0 0 6px;
+      color: var(--text);
+    }
+    .tour-desc {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0 0 12px;
+    }
+    .tour-progress {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .tour-progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--teal), var(--gold));
+      width: 20%;
+      transition: width 0.25s ease;
+    }
+    .tour-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .tour-btn {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .tour-btn-primary {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: #0a181f;
+      font-weight: 800;
+    }
+    .tour-btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .welcome-bar {
+      background: linear-gradient(135deg, rgba(245, 190, 79, 0.14), rgba(78, 205, 196, 0.12));
+      border: 1px solid rgba(245, 190, 79, 0.45);
+      border-radius: 16px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .welcome-bar.open { display: flex; }
+    .welcome-text {
+      font-size: 14px;
+      color: var(--text);
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -329,6 +501,20 @@
       </div>
     </nav>
 
+    <div id="welcomeGuideBar" class="welcome-bar" role="region" aria-label="First time visitor guide">
+      <span class="welcome-text"
+            data-en="New to Prof. NEET? Take a 30-second step-by-step guide!"
+            data-hi="&#128075; Prof. NEET पर नए हैं? 30 सेकंड की स्टेप-बाय-स्टेप गाइड देखें!">
+        New to Prof. NEET? Take a 30-second step-by-step guide!
+      </span>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="welcomeStartBtn" class="tour-btn tour-btn-primary"
+                data-en="Start Guide" data-hi="गाइड शुरू करें">Start Guide</button>
+        <button type="button" id="welcomeDismissBtn" class="tour-btn tour-btn-ghost"
+                data-en="Skip" data-hi="अभी नहीं">Skip</button>
+      </div>
+    </div>
+
     <div class="hero">
       <img class="banner" src="./banner.png" alt="Prof. NEET — Physics, Chemistry, Biology" />
       <div class="hero-body">
@@ -338,7 +524,7 @@
            data-en="An AI-assisted NEET-UG study companion for Physics, Chemistry, and Biology — featuring clear English, Hinglish, and Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts."
            data-hi="भौतिक विज्ञान, रसायन विज्ञान और जीव विज्ञान के लिए AI-सहायता प्राप्त NEET-UG अध्ययन साथी — सरल इंग्लिश, हिंग्लिश और हिंदी में व्याख्या, फोटो द्वारा 4-चरणीय डाउट समाधान, NCERT PDF ऑडियो रीडर, मॉक टेस्ट और 10-सेकंड शॉर्टकट के साथ।">An AI-assisted NEET-UG study companion for Physics, Chemistry, and Biology — featuring clear English, Hinglish, and Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts.</p>
         <div class="cta-row">
-          <a class="btn-primary" href="https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk"
+          <a id="heroDownloadBtn" class="btn-primary" href="https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk"
              data-en="&#11015; Download Android APK"
              data-hi="&#11015; एंड्रॉइड APK डाउनलोड करें">
             &#11015; Download Android APK
@@ -362,7 +548,7 @@
       <p style="margin:0 0 10px; color:#b8ccd5;"
          data-en="Get full access to the AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition, and Formula Vault. After 10 days, continue for <strong>&#8377;100 / month</strong> via UPI, Card, or Net Banking."
          data-hi="AI मेंटर, डाउट सॉल्वर, PDF ऑडियो रीडर, मॉक और PYQ टेस्ट, रिवीजन टूलकिट, स्पेस्ड रिपिटीशन और फॉर्मूला वॉल्ट का पूरा एक्सेस पाएं। 10 दिनों के बाद, UPI, कार्ड या नेट बैंकिंग द्वारा <strong>&#8377;100 / माह</strong> में जारी रखें।">Get full access to the AI Mentor, Doubt Solver, PDF Audio Reader, Mock &amp; PYQ Tests, Revision Toolkit, Spaced Repetition, and Formula Vault. After 10 days, continue for <strong>&#8377;100 / month</strong> via UPI, Card, or Net Banking.</p>
-      <div class="callout">
+      <div class="callout" id="paymentCallout">
         <div class="callout-title"
              data-en="&#9888;&#65039; Important Instructions Before Making Payment"
              data-hi="&#9888;&#65039; पेमेंट करने से पहले महत्वपूर्ण निर्देश">&#9888;&#65039; Important Instructions Before Making Payment</div>
@@ -374,6 +560,21 @@
           <li data-en="Return to the <strong>Prof. NEET app</strong>, paste the Payment ID into the verification field (<em>Phone, Email, or Payment ID</em>), and tap <strong>Verify Payment</strong> to unlock your access right away."
               data-hi="वापस <strong>Prof. NEET ऐप</strong> में आएं, वेरिफिकेशन बॉक्स (<em>Phone, Email, or Payment ID</em>) में वह Payment ID पेस्ट करें, और अपना एक्सेस तुरंत अनलॉक करने के लिए <strong>Verify Payment</strong> बटन पर क्लिक करें।">Return to the <strong>Prof. NEET app</strong>, paste the Payment ID into the verification field (<em>Phone, Email, or Payment ID</em>), and tap <strong>Verify Payment</strong> to unlock your access right away.</li>
         </ol>
+      </div>
+      <div class="feedback-box" id="unpaidFeedbackBox">
+        <div class="feedback-title"
+             data-en="Not paying right now? Tap 1 reason to help us improve (optional):"
+             data-hi="अभी पेमेंट नहीं कर रहे? 1 सेकंड में कारण बताएं (वैकल्पिक):">Not paying right now? Tap 1 reason to help us improve (optional):</div>
+        <div class="chip-row">
+          <button type="button" class="reason-chip" data-reason="UPI/Card issue" data-en="UPI / Card issue" data-hi="UPI / कार्ड दिक्कत">UPI / Card issue</button>
+          <button type="button" class="reason-chip" data-reason="Price high" data-en="Price feels high" data-hi="कीमत ज़्यादा लगी">Price feels high</button>
+          <button type="button" class="reason-chip" data-reason="Want to try first" data-en="Want to try first" data-hi="पहले ट्राय करना है">Want to try first</button>
+          <button type="button" class="reason-chip" data-reason="Download problem" data-en="Download problem" data-hi="डाउनलोड दिक्कत">Download problem</button>
+          <button type="button" class="reason-chip" data-reason="Just checking" data-en="Just checking" data-hi="सिर्फ देख रहा हूँ">Just checking</button>
+        </div>
+        <div id="feedbackThanks" class="feedback-thanks"
+             data-en="Thank you! Need help? Tap WhatsApp Support below."
+             data-hi="धन्यवाद! मदद चाहिए? नीचे WhatsApp Support पर टैप करें।">Thank you! Need help? Tap WhatsApp Support below.</div>
       </div>
       <p style="margin:12px 0 0; font-size:13px; color:#9eb5c0;"
          data-en="Please enter the same Gmail address at checkout that you use for Google Sign-In inside the app. If you need any assistance, please reach out via <a href='#support' style='color:var(--gold);'>Help &amp; Support</a> below."
@@ -440,7 +641,7 @@
       </div>
     </div>
 
-    <div class="steps">
+    <div class="steps" id="installSteps">
       <h2 data-en="How to Install Prof. NEET APK" data-hi="Prof. NEET APK कैसे इंस्टॉल करें">How to Install Prof. NEET APK</h2>
       <ol>
         <li data-en="Tap <strong>Download Android APK</strong> above to download the latest <code>Prof-NEET.apk</code> file."
@@ -463,9 +664,32 @@
     </footer>
   </div>
 
+  <button type="button" id="guideFab" class="guide-fab" aria-label="Open step by step website guide">
+    &#129517; <span data-en="Step Guide" data-hi="स्टेप गाइड">Step Guide</span>
+  </button>
+
+  <div id="tourCard" class="tour-card" role="dialog" aria-live="polite" aria-label="Step by step guide">
+    <div class="tour-meta">
+      <span id="tourStepCount">Step 1 / 5</span>
+      <button type="button" id="tourCloseBtn" class="tour-btn-ghost" style="min-height:32px; padding:2px 8px; cursor:pointer;"
+              data-en="Close ✕" data-hi="बंद करें ✕">Close ✕</button>
+    </div>
+    <div class="tour-progress"><div id="tourProgressBar" class="tour-progress-bar"></div></div>
+    <h3 id="tourTitle" class="tour-title"></h3>
+    <p id="tourDesc" class="tour-desc"></p>
+    <div class="tour-actions">
+      <button type="button" id="tourPrevBtn" class="tour-btn" data-en="← Back" data-hi="← पीछे">← Back</button>
+      <button type="button" id="tourNextBtn" class="tour-btn tour-btn-primary" data-en="Next Step →" data-hi="अगला स्टेप →">Next Step →</button>
+    </div>
+  </div>
+
   <script>
     (function () {
       var STORAGE_KEY = "prof_neet_lang";
+      var VISITOR_KEY = "prof_neet_vid";
+      var TOUR_SEEN_KEY = "prof_neet_tour_seen_v1";
+      var TELEMETRY_URL = "https://payment-backend.akashsisodiya982.workers.dev/telemetry/event";
+
       var toggleBtn = document.getElementById("langToggle");
       var waLink = document.getElementById("waLink");
       var titles = {
@@ -476,6 +700,135 @@
         en: "https://wa.me/918818907515?text=Hello%20Prof.%20NEET%20Support%2C%20I%20need%20assistance%20with%3A",
         hi: "https://wa.me/918818907515?text=Namaste%20Prof.%20NEET%20Support%2C%20mujhe%20madad%20chahiye%3A"
       };
+
+      function getVisitorId() {
+        try {
+          var existing = localStorage.getItem(VISITOR_KEY);
+          if (existing && /^[A-Za-z0-9_-]{6,48}$/.test(existing)) return existing;
+          var created = "web_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+          localStorage.setItem(VISITOR_KEY, created);
+          return created;
+        } catch (e) {
+          return "web_sess_" + Math.random().toString(36).slice(2, 8);
+        }
+      }
+
+      var visitorId = getVisitorId();
+
+      function trackEvent(screen, action, unpaidReason) {
+        try {
+          var payload = {
+            visitorId: visitorId,
+            platform: "WEB",
+            screen: screen,
+            action: action,
+            source: "website",
+            appVersion: "Web"
+          };
+          if (unpaidReason) payload.unpaidReason = unpaidReason;
+          fetch(TELEMETRY_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            keepalive: true
+          }).catch(function () {});
+        } catch (e) {}
+      }
+
+      var tourSteps = [
+        {
+          target: "heroDownloadBtn",
+          enTitle: "Step 1: Download the Official APK",
+          hiTitle: "स्टेप 1: ऑफिशियल APK डाउनलोड करें",
+          enDesc: "Tap this teal button to download the latest Prof-NEET.apk file directly on your Android phone.",
+          hiDesc: "अपने Android फोन में नवीनतम Prof-NEET.apk डाउनलोड करने के लिए इस बटन पर टैप करें।"
+        },
+        {
+          target: "pricing",
+          enTitle: "Step 2: ₹10 Trial Plan",
+          hiTitle: "स्टेप 2: ₹10 ट्रायल प्लान देखें",
+          enDesc: "Unlock all features for 10 days at just ₹10. After 10 days, continue for ₹100/month via UPI or Card.",
+          hiDesc: "सिर्फ ₹10 में 10 दिन के लिए सारे फीचर्स अनलॉक करें। इसके बाद ₹100/महीना से जारी रख सकते हैं।"
+        },
+        {
+          target: "paymentCallout",
+          enTitle: "Step 3: Save Your Payment ID",
+          hiTitle: "स्टेप 3: Payment ID कॉपी करें",
+          enDesc: "After paying, copy the pay_... ID shown on screen and paste it inside the app → Verify Payment.",
+          hiDesc: "पेमेंट के बाद स्क्रीन पर दिखने वाली pay_... ID कॉपी करें और ऐप में पेस्ट करके Verify Payment दबाएं।"
+        },
+        {
+          target: "installSteps",
+          enTitle: "Step 4: Install in 30 Seconds",
+          hiTitle: "स्टेप 4: 30 सेकंड में इंस्टॉल करें",
+          enDesc: "Open the downloaded file, allow 'Install unknown apps' once, install Prof. NEET, and sign in with Google.",
+          hiDesc: "डाउनलोड हुई फाइल खोलें, 'Install unknown apps' allow करें, ऐप इंस्टॉल करें और Google से लॉगिन करें।"
+        },
+        {
+          target: "support",
+          enTitle: "Step 5: Stuck Anywhere? Message Us!",
+          hiTitle: "स्टेप 5: कहीं अटक जाएं तो WhatsApp करें",
+          enDesc: "Take a screenshot of any issue and tap WhatsApp Support (+91 88189 07515) for fast help.",
+          hiDesc: "किसी भी दिक्कत का स्क्रीनशॉट लें और नीचे WhatsApp Support (+91 88189 07515) पर भेज दें।"
+        }
+      ];
+
+      var activeTourIndex = -1;
+      var highlightedEl = null;
+      var tourCard = document.getElementById("tourCard");
+      var tourStepCount = document.getElementById("tourStepCount");
+      var tourTitle = document.getElementById("tourTitle");
+      var tourDesc = document.getElementById("tourDesc");
+      var tourProgressBar = document.getElementById("tourProgressBar");
+      var tourPrevBtn = document.getElementById("tourPrevBtn");
+      var tourNextBtn = document.getElementById("tourNextBtn");
+      var tourCloseBtn = document.getElementById("tourCloseBtn");
+      var guideFab = document.getElementById("guideFab");
+      var welcomeBar = document.getElementById("welcomeGuideBar");
+      var welcomeStartBtn = document.getElementById("welcomeStartBtn");
+      var welcomeDismissBtn = document.getElementById("welcomeDismissBtn");
+
+      function renderTourStep() {
+        if (activeTourIndex < 0 || activeTourIndex >= tourSteps.length) return;
+        var isHindi = document.documentElement.lang === "hi";
+        var step = tourSteps[activeTourIndex];
+
+        if (highlightedEl) highlightedEl.classList.remove("tour-highlight");
+        highlightedEl = document.getElementById(step.target);
+        if (highlightedEl) {
+          highlightedEl.classList.add("tour-highlight");
+          highlightedEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        tourStepCount.textContent = (isHindi ? "स्टेप " : "Step ") + (activeTourIndex + 1) + " / " + tourSteps.length;
+        tourTitle.textContent = isHindi ? step.hiTitle : step.enTitle;
+        tourDesc.textContent = isHindi ? step.hiDesc : step.enDesc;
+        tourProgressBar.style.width = (((activeTourIndex + 1) / tourSteps.length) * 100) + "%";
+        tourPrevBtn.style.visibility = activeTourIndex === 0 ? "hidden" : "visible";
+        tourNextBtn.textContent =
+          activeTourIndex === tourSteps.length - 1
+            ? (isHindi ? "समझ गया ✓" : "Got it ✓")
+            : (isHindi ? "अगला स्टेप →" : "Next Step →");
+      }
+
+      function openTour() {
+        if (welcomeBar) welcomeBar.classList.remove("open");
+        if (guideFab) guideFab.style.display = "none";
+        activeTourIndex = 0;
+        tourCard.classList.add("open");
+        try { localStorage.setItem(TOUR_SEEN_KEY, "1"); } catch (e) {}
+        renderTourStep();
+        trackEvent("Website Guide", "Started step guide");
+      }
+
+      function closeTour(completed) {
+        if (highlightedEl) highlightedEl.classList.remove("tour-highlight");
+        highlightedEl = null;
+        activeTourIndex = -1;
+        tourCard.classList.remove("open");
+        if (guideFab) guideFab.style.display = "inline-flex";
+        if (completed) trackEvent("Website Guide", "Completed step guide");
+      }
 
       function applyLanguage(lang) {
         var isHindi = lang === "hi";
@@ -501,6 +854,7 @@
             toggleBtn.classList.remove("is-hindi");
           }
         }
+        if (activeTourIndex >= 0) renderTourStep();
       }
 
       var saved = "en";
@@ -517,6 +871,87 @@
           var next = current === "hi" ? "en" : "hi";
           try { localStorage.setItem(STORAGE_KEY, next); } catch (e) {}
           applyLanguage(next);
+        });
+      }
+
+      if (guideFab) guideFab.addEventListener("click", openTour);
+      if (welcomeStartBtn) welcomeStartBtn.addEventListener("click", openTour);
+      if (welcomeDismissBtn) {
+        welcomeDismissBtn.addEventListener("click", function () {
+          if (welcomeBar) welcomeBar.classList.remove("open");
+          try { localStorage.setItem(TOUR_SEEN_KEY, "1"); } catch (e) {}
+        });
+      }
+      if (tourCloseBtn) tourCloseBtn.addEventListener("click", function () { closeTour(false); });
+      if (tourPrevBtn) {
+        tourPrevBtn.addEventListener("click", function () {
+          if (activeTourIndex > 0) {
+            activeTourIndex--;
+            renderTourStep();
+          }
+        });
+      }
+      if (tourNextBtn) {
+        tourNextBtn.addEventListener("click", function () {
+          if (activeTourIndex < tourSteps.length - 1) {
+            activeTourIndex++;
+            renderTourStep();
+          } else {
+            closeTour(true);
+          }
+        });
+      }
+
+      // Show gentle first-time visitor welcome bar once
+      try {
+        if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar) {
+          welcomeBar.classList.add("open");
+        }
+      } catch (e) {}
+
+      // Track real website activity events
+      trackEvent("Website Home", "Opened website");
+
+      var dlBtn = document.getElementById("heroDownloadBtn");
+      if (dlBtn) {
+        dlBtn.addEventListener("click", function () {
+          trackEvent("Website Home", "Tapped Download APK");
+        });
+      }
+      if (waLink) {
+        waLink.addEventListener("click", function () {
+          trackEvent("Support", "Tapped WhatsApp Support");
+        });
+      }
+      var callLinks = document.querySelectorAll("a[href^='tel:']");
+      for (var c = 0; c < callLinks.length; c++) {
+        callLinks[c].addEventListener("click", function () {
+          trackEvent("Support", "Tapped Call Support");
+        });
+      }
+
+      var pricingEl = document.getElementById("pricing");
+      if (pricingEl && "IntersectionObserver" in window) {
+        var pricingSeen = false;
+        var observer = new IntersectionObserver(function (entries) {
+          if (!pricingSeen && entries[0] && entries[0].isIntersecting) {
+            pricingSeen = true;
+            trackEvent("Pricing", "Viewed ₹10 trial pricing");
+            observer.disconnect();
+          }
+        }, { threshold: 0.35 });
+        observer.observe(pricingEl);
+      }
+
+      var reasonChips = document.querySelectorAll(".reason-chip");
+      var thanksEl = document.getElementById("feedbackThanks");
+      for (var r = 0; r < reasonChips.length; r++) {
+        reasonChips[r].addEventListener("click", function () {
+          for (var j = 0; j < reasonChips.length; j++) reasonChips[j].classList.remove("selected");
+          this.classList.add("selected");
+          var reason = this.getAttribute("data-reason") || "Just checking";
+          if (thanksEl) thanksEl.style.display = "block";
+          trackEvent("Pricing", "Shared unpaid feedback", reason);
         });
       }
     })();

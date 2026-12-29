@@ -516,19 +516,44 @@ class ProfNeetViewModel(
 
     // --- Mentor Chat: Connect NCERT Chapter / PDF Page / Topic ---
 
-    fun attachMentorNcertChapter(chapter: NcertChapterItem?, topic: String) {
+    fun attachMentorNcertChapter(
+        chapter: NcertChapterItem?,
+        topic: String,
+        subject: NeetSubject? = chapter?.subject,
+        classLevel: Int? = chapter?.classLevel,
+    ) {
         val cleanedTopic = topic.trim()
-        if (chapter != null) {
-            _activeSubject.value = chapter.subject
-            _activeChapter.value = "Ch ${chapter.chapterNo}: ${chapter.title}"
+        val resolvedSubject = chapter?.subject?.takeIf { it != NeetSubject.GENERAL }
+            ?: subject?.takeIf { it != NeetSubject.GENERAL }
+        val resolvedClass = chapter?.classLevel ?: classLevel?.takeIf { it == 11 || it == 12 }
+
+        if (resolvedSubject != null) {
+            _activeSubject.value = resolvedSubject
+        }
+        _activeChapter.value = when {
+            chapter != null -> "Class ${chapter.classLevel} ${chapter.subject.shortLabel} • Ch ${chapter.chapterNo}: ${chapter.title}"
+            resolvedSubject != null && resolvedClass != null -> "Class $resolvedClass • ${resolvedSubject.label}"
+            resolvedSubject != null -> resolvedSubject.label
+            resolvedClass != null -> "Class $resolvedClass NCERT"
+            cleanedTopic.isNotBlank() -> cleanedTopic.take(40)
+            else -> ""
         }
         _mentorNcertContext.value = _mentorNcertContext.value.copy(
+            subject = resolvedSubject,
+            classLevel = resolvedClass,
             chapter = chapter,
             topic = cleanedTopic,
             extractionError = null,
         )
-        val label = chapter?.title ?: cleanedTopic.ifBlank { "NCERT context" }
-        _snackbarMessage.value = "Connected to Mentor: $label"
+        val label = when {
+            chapter != null -> "Class ${chapter.classLevel} ${chapter.subject.shortLabel} • Ch ${chapter.chapterNo}"
+            resolvedSubject != null && resolvedClass != null -> "Class $resolvedClass • ${resolvedSubject.label}"
+            resolvedSubject != null -> resolvedSubject.label
+            resolvedClass != null -> "Class $resolvedClass NCERT"
+            cleanedTopic.isNotBlank() -> cleanedTopic
+            else -> "NCERT context"
+        }
+        _snackbarMessage.value = "Set in AI Mentor: $label"
     }
 
     fun updateMentorNcertTopic(topic: String) {
@@ -641,6 +666,7 @@ class ProfNeetViewModel(
     fun clearMentorNcertContext() {
         mentorPdfJob?.cancel()
         _mentorNcertContext.value = MentorNcertContext()
+        _activeChapter.value = ""
         _snackbarMessage.value = "Disconnected NCERT from chat"
     }
 

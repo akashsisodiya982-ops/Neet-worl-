@@ -39,7 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -102,7 +102,7 @@ fun MentorChatScreen(
     activeChapter: String,
     activeSubject: NeetSubject,
     mentorNcertContext: MentorNcertContext = MentorNcertContext(),
-    onConnectNcertChapter: (NcertChapterItem?, String) -> Unit = { _, _ -> },
+    onConnectNcertChapter: (NcertChapterItem?, String, NeetSubject?, Int?) -> Unit = { _, _, _, _ -> },
     onPickNcertPdf: (Uri, Int, Int) -> Unit = { _, _, _ -> },
     onScanNcertPageRange: (Int, Int) -> Unit = { _, _ -> },
     onUpdateNcertTopic: (String) -> Unit = {},
@@ -358,7 +358,7 @@ fun MentorChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MenuBook,
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                                 contentDescription = stringResource(R.string.cd_connect_ncert),
                                 tint = if (mentorNcertContext.isActive) {
                                     MaterialTheme.colorScheme.onSecondaryContainer

@@ -23,12 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
@@ -77,7 +77,7 @@ private const val MAX_CHAT_PDF_RANGE = 3
 fun MentorNcertConnectSheet(
     currentContext: MentorNcertContext,
     onDismiss: () -> Unit,
-    onConnectChapter: (NcertChapterItem?, String) -> Unit,
+    onConnectChapter: (NcertChapterItem?, String, NeetSubject?, Int?) -> Unit,
     onPickPdf: (Uri, Int, Int) -> Unit,
     onScanPageRange: (Int, Int) -> Unit,
     onUpdateTopic: (String) -> Unit,
@@ -87,19 +87,36 @@ fun MentorNcertConnectSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedTab by remember { mutableIntStateOf(if (currentContext.pdfUri != null) 1 else 0) }
+    var selectedTab by remember { mutableIntStateOf(if (currentContext.pdfUri != null && currentContext.chapter == null && currentContext.subject == null) 1 else 0) }
     var selectedSubject by remember {
         mutableStateOf(
-            currentContext.chapter?.subject?.takeIf { it != NeetSubject.GENERAL } ?: NeetSubject.BIOLOGY
+            currentContext.chapter?.subject?.takeIf { it != NeetSubject.GENERAL }
+                ?: currentContext.subject?.takeIf { it != NeetSubject.GENERAL }
+                ?: NeetSubject.BIOLOGY
         )
     }
-    var selectedClass by remember { mutableIntStateOf(currentContext.chapter?.classLevel ?: 0) }
+    var selectedClass by remember {
+        mutableIntStateOf(currentContext.chapter?.classLevel ?: currentContext.classLevel ?: 0)
+    }
     var searchQuery by remember { mutableStateOf("") }
     var pickedChapter by remember { mutableStateOf(currentContext.chapter) }
     var topicDraft by remember { mutableStateOf(currentContext.topic) }
+    var hasUserEdited by remember { mutableStateOf(false) }
 
     var startPageDraft by remember { mutableIntStateOf(currentContext.pageNumber.coerceAtLeast(1)) }
     var endPageDraft by remember { mutableIntStateOf(currentContext.endPageNumber.coerceAtLeast(startPageDraft)) }
+
+    fun saveAndDismiss(force: Boolean = false) {
+        if (force || hasUserEdited) {
+            onConnectChapter(
+                pickedChapter,
+                topicDraft.trim(),
+                selectedSubject,
+                selectedClass.takeIf { it == 11 || it == 12 },
+            )
+        }
+        onDismiss()
+    }
 
     LaunchedEffect(currentContext.pageNumber, currentContext.endPageNumber) {
         startPageDraft = currentContext.pageNumber.coerceAtLeast(1)
@@ -144,22 +161,22 @@ fun MentorNcertConnectSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { saveAndDismiss(force = false) },
         sheetState = sheetState,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MenuBook,
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
@@ -172,7 +189,7 @@ fun MentorNcertConnectSheet(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Anchor Prof. NEET to any chapter, PDF page, or topic",
+                        text = "Set Subject, Class, Chapter or PDF page for Prof. NEET",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -180,9 +197,11 @@ fun MentorNcertConnectSheet(
                 if (currentContext.isActive) {
                     IconButton(
                         onClick = {
-                            onClearContext()
+                            hasUserEdited = false
                             pickedChapter = null
                             topicDraft = ""
+                            selectedClass = 0
+                            onClearContext()
                         },
                         modifier = Modifier.testTag("ncert_sheet_clear_button"),
                     ) {
@@ -193,7 +212,7 @@ fun MentorNcertConnectSheet(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = { saveAndDismiss(force = false) }) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.cd_close_sheet),
@@ -217,155 +236,220 @@ fun MentorNcertConnectSheet(
             }
 
             if (selectedTab == 0) {
-                // Subject filter chips
-                Row(
+                // Scrollable upper selection section so the Set button ALWAYS stays visible
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    listOf(NeetSubject.BIOLOGY, NeetSubject.PHYSICS, NeetSubject.CHEMISTRY).forEach { subj ->
-                        FilterChip(
-                            selected = selectedSubject == subj,
-                            onClick = { selectedSubject = subj },
-                            label = { Text(subj.label) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
+                    // Subject filter chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(NeetSubject.BIOLOGY, NeetSubject.PHYSICS, NeetSubject.CHEMISTRY).forEach { subj ->
+                            FilterChip(
+                                selected = selectedSubject == subj,
+                                onClick = {
+                                    selectedSubject = subj
+                                    if (pickedChapter?.subject != subj) pickedChapter = null
+                                    hasUserEdited = true
+                                },
+                                label = { Text(subj.label) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
                     }
-                }
 
-                // Class filter chips
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(0 to "All Classes", 11 to "Class 11", 12 to "Class 12").forEach { (cls, label) ->
-                        FilterChip(
-                            selected = selectedClass == cls,
-                            onClick = { selectedClass = cls },
-                            label = { Text(label) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
+                    // Class filter chips
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(0 to "All Classes", 11 to "Class 11", 12 to "Class 12").forEach { (cls, label) ->
+                            FilterChip(
+                                selected = selectedClass == cls,
+                                onClick = {
+                                    selectedClass = cls
+                                    if (cls != 0 && pickedChapter?.classLevel != cls) pickedChapter = null
+                                    hasUserEdited = true
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
                     }
-                }
 
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search chapter (e.g. Anatomy, Thermodynamics)") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ncert_chapter_search"),
-                )
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search chapter (e.g. Anatomy, Thermodynamics)") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ncert_chapter_search"),
+                    )
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                ) {
-                    items(filteredChapters, key = { it.id }) { chapter ->
-                        val isSelected = pickedChapter?.id == chapter.id
-                        Surface(
-                            onClick = { pickedChapter = chapter },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 190.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                    ) {
+                        items(filteredChapters, key = { it.id }) { chapter ->
+                            val isSelected = pickedChapter?.id == chapter.id
+                            Surface(
+                                onClick = {
+                                    pickedChapter = if (isSelected) null else chapter
+                                    selectedSubject = chapter.subject
+                                    selectedClass = chapter.classLevel
+                                    hasUserEdited = true
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Ch ${chapter.chapterNo}: ${chapter.title}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "Class ${chapter.classLevel} • ${chapter.unitName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Selected chapter",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Ch ${chapter.chapterNo}: ${chapter.title}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Class ${chapter.classLevel} • ${chapter.unitName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected chapter",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+
+                    if (pickedChapter != null) {
+                        val ch = pickedChapter!!
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { openExternalUrl(ch.directPdfUrl) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("NCERT EN", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { openExternalUrl(ch.directHindiPdfUrl) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("NCERT HI", maxLines = 1)
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = topicDraft,
+                        onValueChange = {
+                            topicDraft = it
+                            hasUserEdited = true
+                        },
+                        label = { Text("Topic / focus instruction (optional)") },
+                        placeholder = { Text("e.g. Meristematic tissue location & NEET traps") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ncert_topic_input"),
+                    )
                 }
 
-                if (pickedChapter != null) {
-                    val ch = pickedChapter!!
+                // Always-visible sticky Set summary + button (never hidden below chapter list!)
+                val selectionSummary = buildString {
+                    if (selectedClass == 11 || selectedClass == 12) {
+                        append("Class $selectedClass • ")
+                    } else {
+                        append("Class 11 & 12 • ")
+                    }
+                    append(selectedSubject.label)
+                    pickedChapter?.let { append(" • Ch ${it.chapterNo}: ${it.title}") }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedButton(
-                            onClick = { openExternalUrl(ch.directPdfUrl) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("NCERT EN", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { openExternalUrl(ch.directHindiPdfUrl) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("NCERT HI", maxLines = 1)
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = selectionSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
-                OutlinedTextField(
-                    value = topicDraft,
-                    onValueChange = { topicDraft = it },
-                    label = { Text("Topic / focus instruction (optional)") },
-                    placeholder = { Text("e.g. Meristematic tissue location & NEET traps") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ncert_topic_input"),
-                )
-
                 Button(
-                    onClick = {
-                        onConnectChapter(pickedChapter, topicDraft.trim())
-                        onDismiss()
-                    },
-                    enabled = pickedChapter != null || topicDraft.isNotBlank(),
+                    onClick = { saveAndDismiss(force = true) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("ncert_connect_chapter_button"),
                 ) {
-                    Text("Connect Chapter to Chat")
+                    Text(
+                        text = if (pickedChapter != null) {
+                            "Set Chapter in AI Mentor"
+                        } else {
+                            "Set Subject & Class in AI Mentor"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             } else {
                 // Tab 2: Attach downloaded NCERT PDF and extract page text on-device
@@ -590,6 +674,7 @@ fun MentorNcertConnectSheet(
             if (currentContext.isActive) {
                 TextButton(
                     onClick = {
+                        hasUserEdited = false
                         onClearContext()
                         onDismiss()
                     },

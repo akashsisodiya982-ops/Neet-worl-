@@ -29,6 +29,26 @@ data class AdminUserEntry(
     val expiresAtMs: Long,
     val lastSeenMs: Long,
     val paymentId: String,
+    val platform: String = "APP", // APP, WEB, APP+WEB
+    val lastScreen: String = "",
+    val lastAction: String = "",
+    val unpaidReason: String = "",
+    val unpaidFeedback: String = "",
+    val checkoutAttempts: Int = 0,
+    val paywallViews: Int = 0,
+    val isAnonymousVisitor: Boolean = false,
+    val canUnpause: Boolean = false,
+    val pausedRemainingDays: Int = 0,
+)
+
+data class UnpaidFunnelStats(
+    val appUsers: Int = 0,
+    val webVisitors: Int = 0,
+    val bothPlatforms: Int = 0,
+    val openedCheckoutUnpaid: Int = 0,
+    val viewedPaywallUnpaid: Int = 0,
+    val pausedUsers: Int = 0,
+    val topUnpaidReasons: Map<String, Int> = emptyMap(),
 )
 
 data class AdminAlertItem(
@@ -48,6 +68,7 @@ data class AdminAlertItem(
 data class AdminSummary(
     val generatedAtMs: Long = 0L,
     val stats: AdminStats = AdminStats(),
+    val funnelStats: UnpaidFunnelStats = UnpaidFunnelStats(),
     val trafficSources: Map<String, Int> = emptyMap(),
     val health: AdminHealth = AdminHealth(),
     val unresolvedAlertCount: Int = 0,
@@ -169,6 +190,28 @@ data class AiManagementSnapshot(
     val lastTestDetail: String? = null,
 )
 
+data class AppFeatureFlags(
+    val aiVirtualLab: Boolean = true,
+    val geminiDirect: Boolean = true,
+    val aiMentor: Boolean = true,
+    val doubtSolver: Boolean = true,
+    val pdfAiReader: Boolean = true,
+    val drillGenerator: Boolean = true,
+    val updateBanner: Boolean = true,
+)
+
+data class RemoteAppConfig(
+    val latestVersionCode: Int = 6,
+    val latestVersionName: String = "1.5",
+    val updateTitle: String = "Prof. NEET Update Available",
+    val updateMessage: String = "Bug fixes, upgraded 3D Virtual Lab, and better AI Mentor controls.",
+    val apkDownloadUrl: String = "https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk",
+    val forceUpdate: Boolean = false,
+    val aiVirtualLabDailyFreeLimit: Int = 5,
+    val features: AppFeatureFlags = AppFeatureFlags(),
+    val updatedAtMs: Long = 0L,
+)
+
 data class AdminUiState(
     val isVerifiedAdmin: Boolean = false,
     val isLoading: Boolean = false,
@@ -176,6 +219,7 @@ data class AdminUiState(
     val summary: AdminSummary? = null,
     val selfTest: SelfTestResult = SelfTestResult(),
     val aiSnapshot: AiManagementSnapshot? = null,
+    val appConfig: RemoteAppConfig = RemoteAppConfig(),
     val isAiLoading: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,

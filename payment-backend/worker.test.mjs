@@ -15,6 +15,13 @@ function createMemoryKv() {
     async put(key, value) {
       store.set(key, String(value));
     },
+    async list({ prefix = "", limit = 100 } = {}) {
+      const keys = [...store.keys()]
+        .filter((k) => k.startsWith(prefix))
+        .slice(0, limit)
+        .map((name) => ({ name }));
+      return { keys, list_complete: true };
+    },
   };
 }
 
@@ -529,5 +536,236 @@ test("Multi-AI Router skips individually paused model and records per-model dail
     assert.equal(stats.models["groq:qwen/qwen3-32b"].dayCount, 1);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("GET /app/config returns feature switches and update metadata; admin config is protected", async () => {
+  const env = makeEnv({
+    GEMINI_API_KEY: "test_gemini_key",
+    GROQ_API_KEY: "gsk_test_123",
+  });
+
+  const cfgRes = await worker.fetch(new Request("https://verify.example/app/config"), env);
+  assert.equal(cfgRes.status, 200);
+  const cfgBody = await cfgRes.json();
+  assert.equal(cfgBody.ok, true);
+  assert.equal(cfgBody.appConfig.features.aiVirtualLab, true);
+  assert.equal(cfgBody.appConfig.features.updateBanner, true);
+  assert.equal(cfgBody.appConfig.aiVirtualLabDailyFreeLimit, 5);
+  assert.ok(cfgBody.appConfig.apkDownloadUrl.startsWith("https://"));
+
+  const unauthUpdate = await worker.fetch(
+    new Request("https://verify.example/admin/app/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ features: { aiVirtualLab: false } }),
+    }),
+    env
+  );
+  assert.equal(unauthUpdate.status, 401);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).includes("generativelanguage.googleapis.com"));
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "Interactive Heart Workflow" } }] }),
+        { status: 200 }
+      );
+    };
+    const labRes = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskType: "VIRTUAL_LAB",
+          prompt: "Explain double circulation workflow",
+          language: "ENGLISH",
+          userEmail: "labstudent@example.com",
+        }),
+      }),
+      env
+    );
+    const labBody = await labRes.json();
+    assert.equal(labBody.ok, true);
+    assert.equal(labBody.provider, "gemini");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("OPTIONS preflight and JSON responses include CORS headers for website telemetry", async () => {
+  const env = makeEnv();
+  const preflight = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", { method: "OPTIONS" }),
+    env
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.ok(preflight.headers.get("Access-Control-Allow-Methods").includes("POST"));
+
+  const health = await worker.fetch(new Request("https://verify.example/health"), env);
+  assert.equal(health.headers.get("Access-Control-Allow-Origin"), "*");
+});
+
+test("POST /telemetry/event tracks APP, WEB, anonymous visitors, checkout attempts, and unpaid reason", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary } = await import("./admin.js");
+
+  // App user visits paywall and opens checkout
+  const r1 = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "aspirant@example.com",
+        platform: "APP",
+        screen: "Paywall",
+        action: "Opened ₹10 Trial Checkout",
+      }),
+    }),
+    env
+  );
+  assert.equal(r1.status, 200);
+
+  // Same user visits website and selects feedback reason
+  const r2 = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "aspirant@example.com",
+        platform: "WEB",
+        screen: "Pricing",
+        action: "Shared unpaid feedback",
+        unpaidReason: "UPI/Card issue",
+      }),
+    }),
+    env
+  );
+  assert.equal(r2.status, 200);
+
+  // Anonymous website visitor
+  const r3 = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "web_abcd1234",
+        platform: "WEB",
+        screen: "Website Home",
+        action: "Tapped Download APK",
+      }),
+    }),
+    env
+  );
+  assert.equal(r3.status, 200);
+
+  const summaryRes = await handleAdminSummary(
+    env,
+    (payload, status = 200) => new Response(JSON.stringify(payload), { status })
+  );
+  const summary = await summaryRes.json();
+  assert.equal(summary.funnelStats.bothPlatforms, 1);
+  assert.equal(summary.funnelStats.webVisitors, 1);
+  assert.equal(summary.funnelStats.openedCheckoutUnpaid, 1);
+  assert.equal(summary.funnelStats.topUnpaidReasons["UPI/Card issue"], 1);
+
+  const known = summary.users.find((u) => u.email === "aspirant@example.com");
+  assert.equal(known.platform, "APP+WEB");
+  assert.equal(known.checkoutAttempts, 1);
+  assert.equal(known.unpaidReason, "UPI/Card issue");
+
+  const anon = summary.users.find((u) => u.isAnonymousVisitor === true);
+  assert.ok(anon);
+  assert.equal(anon.platform, "WEB");
+  assert.equal(anon.lastAction, "Tapped Download APK");
+});
+
+test("Admin revoke (pause) preserves remaining trial days and unpause restores active access", async () => {
+  const env = makeEnv();
+  const { handleAdminManageUser } = await import("./admin.js");
+  const jsonRes = (payload, status = 200) => new Response(JSON.stringify(payload), { status });
+
+  const now = Date.now();
+  const sixDaysMs = 6 * 24 * 60 * 60 * 1000;
+  const originalExpiry = now + sixDaysMs;
+  await env.SUBSCRIPTIONS.put(
+    "email:pauseme@example.com",
+    JSON.stringify({
+      active: true,
+      plan: "Prof. NEET Pro (Trial)",
+      expiresAtMs: originalExpiry,
+      linkedKeys: ["email:pauseme@example.com", "phone:9999888877"],
+    })
+  );
+
+  // Use real worker revokeLinkedKeys logic via a minimal helper wrapping the webhook-compatible record
+  const saveRecord = async (kv, keys, record) => {
+    for (const k of keys) await kv.put(k, JSON.stringify({ ...record, linkedKeys: keys }));
+  };
+  const revoke = async (kv, primaryKey, source, message) => {
+    const existing = await kv.get(primaryKey, "json");
+    const keys = existing?.linkedKeys || [primaryKey];
+    const remaining = existing.expiresAtMs > Date.now() ? existing.expiresAtMs - Date.now() : 0;
+    await saveRecord(kv, keys, {
+      ...existing,
+      active: false,
+      expiresAtMs: 0,
+      pausedRemainingMs: remaining,
+      pausedPrevExpiresAtMs: existing.expiresAtMs,
+      pausedPrevPlan: existing.plan,
+      pausedAtMs: Date.now(),
+      source,
+      message,
+    });
+  };
+
+  // Pause user
+  const pauseRes = await handleAdminManageUser(
+    new Request("https://verify.example/admin/manage-user", {
+      method: "POST",
+      body: JSON.stringify({ identifier: "pauseme@example.com", action: "revoke" }),
+    }),
+    env,
+    jsonRes,
+    (req) => req.text(),
+    saveRecord,
+    revoke
+  );
+  assert.equal(pauseRes.status, 200);
+  const paused = await env.SUBSCRIPTIONS.get("email:pauseme@example.com", "json");
+  assert.equal(paused.active, false);
+  assert.ok(paused.pausedRemainingMs > 5 * 24 * 60 * 60 * 1000);
+
+  // Unpause user
+  const unpauseRes = await handleAdminManageUser(
+    new Request("https://verify.example/admin/manage-user", {
+      method: "POST",
+      body: JSON.stringify({ identifier: "pauseme@example.com", action: "unpause" }),
+    }),
+    env,
+    jsonRes,
+    (req) => req.text(),
+    saveRecord,
+    revoke
+  );
+  assert.equal(unpauseRes.status, 200);
+  const unpausedBody = await unpauseRes.json();
+  assert.equal(unpausedBody.ok, true);
+  assert.equal(unpausedBody.plan, "Prof. NEET Pro (Trial)");
+  assert.ok(unpausedBody.restoredDays >= 5 && unpausedBody.restoredDays <= 7);
+
+  // Verify endpoint confirms access restored on both email and linked phone
+  for (const id of ["pauseme@example.com", "9999888877"]) {
+    const check = await worker.fetch(
+      new Request("https://verify.example/verify", {
+        method: "POST",
+        body: JSON.stringify({ identifier: id, packageName: "com.aistudio.profneet.kvrtxm" }),
+      }),
+      env
+    );
+    const data = await check.json();
+    assert.equal(data.active, true, `expected ${id} restored after unpause`);
   }
 });

@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +96,8 @@ fun SubscriptionPaywallGate(
     showSourcePrompt: Boolean = false,
     onSelectSource: ((String) -> Unit)? = null,
     onDismissSource: (() -> Unit)? = null,
+    onOpenGuide: (() -> Unit)? = null,
+    onSubmitUnpaidReason: ((String) -> Unit)? = null,
 ) {
     val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
 
@@ -191,10 +197,29 @@ fun SubscriptionPaywallGate(
                     )
                 }
 
+                if (onOpenGuide != null) {
+                    OutlinedButton(
+                        onClick = onOpenGuide,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("paywall_open_guide_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Step-by-Step Guide (कैसे शुरू करें?)")
+                    }
+                }
+
                 PaywallPlanContent(
                     state = state,
                     onOpenCheckout = onOpenCheckout,
                     onVerifyPayment = onVerifyPayment,
+                    onSubmitUnpaidReason = onSubmitUnpaidReason,
                 )
 
                 TextButton(
@@ -223,6 +248,7 @@ fun SubscriptionPaywallSheet(
     onOpenCheckout: (Context) -> Unit,
     onVerifyPayment: (String) -> Unit,
     onDismiss: () -> Unit,
+    onSubmitUnpaidReason: ((String) -> Unit)? = null,
 ) {
     val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
 
@@ -276,19 +302,23 @@ fun SubscriptionPaywallSheet(
                 state = state,
                 onOpenCheckout = onOpenCheckout,
                 onVerifyPayment = onVerifyPayment,
+                onSubmitUnpaidReason = onSubmitUnpaidReason,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PaywallPlanContent(
     state: SubscriptionUiState,
     onOpenCheckout: (Context) -> Unit,
     onVerifyPayment: (String) -> Unit,
+    onSubmitUnpaidReason: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var identifierInput by remember(state.savedIdentifier) { mutableStateOf(state.savedIdentifier) }
+    var selectedUnpaidReason by remember { mutableStateOf("") }
     val isRenewal = state.phase == SubscriptionPhase.RENEWAL_DUE
 
     Surface(
@@ -484,6 +514,58 @@ private fun PaywallPlanContent(
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Verify Payment")
+                    }
+                }
+            }
+        }
+
+        if (onSubmitUnpaidReason != null) {
+            val reasons = remember {
+                listOf(
+                    "UPI/Card issue" to "UPI / Card issue",
+                    "Price high" to "Price feels high",
+                    "Want to try first" to "Want to try first",
+                    "Payment confusion" to "Payment confusion",
+                    "Just checking" to "Just checking",
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Abhi pay nahi kar rahe? 1 tap mein reason batayein (optional):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        reasons.forEach { (code, label) ->
+                            FilterChip(
+                                selected = selectedUnpaidReason == code,
+                                onClick = {
+                                    selectedUnpaidReason = code
+                                    onSubmitUnpaidReason(code)
+                                },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                    if (selectedUnpaidReason.isNotBlank()) {
+                        Text(
+                            text = "Thanks! Aapka feedback mil gaya. Help chahiye to neeche Support par message karein.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
                     }
                 }
             }

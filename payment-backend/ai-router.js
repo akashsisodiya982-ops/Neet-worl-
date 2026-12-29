@@ -18,6 +18,7 @@
 const AI_CONFIG_KEY = "ai:config";
 const AI_STATS_KEY = "ai:stats";
 const AI_COOLDOWN_KEY = "ai:cooldowns";
+const APP_CONFIG_KEY = "app:config";
 const AI_CACHE_PREFIX = "ai:cache:";
 const AI_USER_QUOTA_PREFIX = "ai:quota:";
 
@@ -31,6 +32,12 @@ const DEFAULT_USER_MONTHLY_LIMIT = 800;
 
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+const MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
+const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
+const GITHUB_MODELS_ENDPOINT = "https://models.inference.ai.azure.com/chat/completions";
+const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
+const GEMINI_OAI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const COHERE_ENDPOINT = "https://api.cohere.com/compatibility/v1/chat/completions";
 
 const VALID_TASKS = new Set([
   "FAST",
@@ -38,6 +45,7 @@ const VALID_TASKS = new Set([
   "CHEMISTRY_REACTION",
   "BIOLOGY_NCERT",
   "VISION",
+  "VIRTUAL_LAB",
   "GENERAL",
 ]);
 
@@ -45,6 +53,8 @@ export const GROQ_FREE_MODELS = [
   "openai/gpt-oss-120b",
   "openai/gpt-oss-20b",
   "qwen/qwen3-32b",
+  "llama-3.3-70b-versatile",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
 ];
 
 export const OPENROUTER_FREE_MODELS = [
@@ -52,7 +62,36 @@ export const OPENROUTER_FREE_MODELS = [
   "nvidia/nemotron-3-ultra-550b-a55b:free",
   "nvidia/nemotron-3.5-super-vl:free",
   "nvidia/nemotron-3.5-lightning:free",
+  "deepseek/deepseek-r1:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "google/gemma-3-27b-it:free",
+  "qwen/qwen-2.5-72b-instruct:free",
 ];
+
+export const DEFAULT_APK_DOWNLOAD_URL =
+  "https://github.com/akashsisodiya982-ops/Neet-worl-/releases/latest/download/Prof-NEET.apk";
+
+export function defaultAppConfig() {
+  return {
+    latestVersionCode: 6,
+    latestVersionName: "1.5",
+    updateTitle: "Prof. NEET Update Available",
+    updateMessage: "Bug fixes, upgraded 3D-shaded Virtual Lab, and better AI Mentor controls.",
+    apkDownloadUrl: DEFAULT_APK_DOWNLOAD_URL,
+    forceUpdate: false,
+    aiVirtualLabDailyFreeLimit: 5,
+    features: {
+      aiVirtualLab: true,
+      geminiDirect: true,
+      aiMentor: true,
+      doubtSolver: true,
+      pdfAiReader: true,
+      drillGenerator: true,
+      updateBanner: true,
+    },
+    updatedAtMs: 0,
+  };
+}
 
 export const MODEL_QUOTA_SPECS = {
   "groq:openai/gpt-oss-120b": {
@@ -131,6 +170,149 @@ export const MODEL_QUOTA_SPECS = {
     tpmLimit: 0,
     resetHint: "Resets daily (UTC 00:00)",
     whenPaidStarts: "After 50 RPD free ($10 credit unlocks 1,000 RPD)",
+  },
+  "groq:llama-3.3-70b-versatile": {
+    provider: "groq",
+    model: "llama-3.3-70b-versatile",
+    displayName: "Groq Llama 3.3 70B Versatile",
+    capability: "Tutoring, Chemistry & Bio",
+    dailyFreeLimit: 1000,
+    rpmLimit: 30,
+    tpmLimit: 12000,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 1,000 RPD / 12K TPM (Groq Dev Tier)",
+  },
+  "groq:meta-llama/llama-4-scout-17b-16e-instruct": {
+    provider: "groq",
+    model: "meta-llama/llama-4-scout-17b-16e-instruct",
+    displayName: "Groq Llama 4 Scout (Vision)",
+    capability: "Fast Photo & Diagram Analysis",
+    dailyFreeLimit: 1000,
+    rpmLimit: 30,
+    tpmLimit: 30000,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After free tier RPD/TPM cap",
+  },
+  "openrouter:deepseek/deepseek-r1:free": {
+    provider: "openrouter",
+    model: "deepseek/deepseek-r1:free",
+    displayName: "DeepSeek R1 Reasoning (:free)",
+    capability: "Hard Physics Numericals",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit → 1,000 RPD)",
+  },
+  "openrouter:meta-llama/llama-3.3-70b-instruct:free": {
+    provider: "openrouter",
+    model: "meta-llama/llama-3.3-70b-instruct:free",
+    displayName: "Llama 3.3 70B Instruct (:free)",
+    capability: "Balanced NEET Teaching",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit → 1,000 RPD)",
+  },
+  "openrouter:google/gemma-3-27b-it:free": {
+    provider: "openrouter",
+    model: "google/gemma-3-27b-it:free",
+    displayName: "Google Gemma 3 27B (:free)",
+    capability: "Multilingual & NCERT Notes",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit → 1,000 RPD)",
+  },
+  "openrouter:qwen/qwen-2.5-72b-instruct:free": {
+    provider: "openrouter",
+    model: "qwen/qwen-2.5-72b-instruct:free",
+    displayName: "Qwen 2.5 72B Instruct (:free)",
+    capability: "Reaction Mechanisms & Hindi",
+    dailyFreeLimit: 50,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily (UTC 00:00)",
+    whenPaidStarts: "After 50 RPD free ($10 credit → 1,000 RPD)",
+  },
+  "gemini:gemini-2.5-flash": {
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    displayName: "Google Gemini 2.5 Flash (Free API)",
+    capability: "Virtual Lab, Vision & Chat",
+    dailyFreeLimit: 250,
+    rpmLimit: 10,
+    tpmLimit: 250000,
+    resetHint: "Resets daily (PT 00:00)",
+    whenPaidStarts: "Paid only if billing enabled on AI Studio key",
+  },
+  "gemini:gemini-2.5-pro": {
+    provider: "gemini",
+    model: "gemini-2.5-pro",
+    displayName: "Google Gemini 2.5 Pro (Free API)",
+    capability: "Deep Physics & 3D Lab Logic",
+    dailyFreeLimit: 50,
+    rpmLimit: 5,
+    tpmLimit: 250000,
+    resetHint: "Resets daily (PT 00:00)",
+    whenPaidStarts: "Paid only if billing enabled on AI Studio key",
+  },
+  "mistral:mistral-small-latest": {
+    provider: "mistral",
+    model: "mistral-small-latest",
+    displayName: "Mistral Small (Free Experiment)",
+    capability: "Multilingual & Fast Fallback",
+    dailyFreeLimit: 200,
+    rpmLimit: 15,
+    tpmLimit: 0,
+    resetHint: "Monthly free token quota",
+    whenPaidStarts: "After free Experiment plan cap",
+  },
+  "cerebras:llama-3.3-70b": {
+    provider: "cerebras",
+    model: "llama-3.3-70b",
+    displayName: "Cerebras Llama 3.3 70B (Free)",
+    capability: "Ultra-fast Inference",
+    dailyFreeLimit: 14400,
+    rpmLimit: 30,
+    tpmLimit: 60000,
+    resetHint: "Resets daily",
+    whenPaidStarts: "After 1M tokens/day free tier",
+  },
+  "github:gpt-4o-mini": {
+    provider: "github",
+    model: "gpt-4o-mini",
+    displayName: "GitHub Models GPT-4o Mini (Free)",
+    capability: "Free Trial GPT-4o Class",
+    dailyFreeLimit: 150,
+    rpmLimit: 15,
+    tpmLimit: 0,
+    resetHint: "Resets daily",
+    whenPaidStarts: "After 150 RPD free prototyping cap",
+  },
+  "nvidia:meta/llama-3.1-70b-instruct": {
+    provider: "nvidia",
+    model: "meta/llama-3.1-70b-instruct",
+    displayName: "NVIDIA NIM Llama 3.1 70B (Trial)",
+    capability: "Free Trial Credits",
+    dailyFreeLimit: 100,
+    rpmLimit: 10,
+    tpmLimit: 0,
+    resetHint: "Free trial credit pool",
+    whenPaidStarts: "After free trial credits finish",
+  },
+  "cohere:command-a-03-2025": {
+    provider: "cohere",
+    model: "command-a-03-2025",
+    displayName: "Cohere Command A (Free Trial)",
+    capability: "RAG & NCERT Grounding",
+    dailyFreeLimit: 33,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "1,000 trial req/month (~33/day)",
+    whenPaidStarts: "After 1,000 trial calls/month",
   },
 };
 
@@ -391,8 +573,26 @@ function defaultStats() {
 export async function handleAiRouter(request, env, ctx, path, helpers) {
   const { jsonResponse, readBodyLimited, verifyFirebaseAdmin, recordAdminAlert } = helpers;
 
+  if (request.method === "GET" && path === "/app/config") {
+    return handlePublicAppConfig(env, jsonResponse);
+  }
+
   if (request.method === "POST" && path === "/ai/route") {
     return handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimited, recordAdminAlert);
+  }
+
+  if (path.startsWith("/admin/app/")) {
+    const authResult = await verifyFirebaseAdmin(request);
+    if (!authResult.ok) {
+      return jsonResponse({ ok: false, error: authResult.error }, authResult.status);
+    }
+    if (request.method === "GET" && path === "/admin/app/config") {
+      return handlePublicAppConfig(env, jsonResponse);
+    }
+    if (request.method === "POST" && path === "/admin/app/config") {
+      return handleAdminAppConfigUpdate(request, env, jsonResponse, readBodyLimited);
+    }
+    return jsonResponse({ ok: false, error: "Admin App endpoint not found" }, 404);
   }
 
   if (path.startsWith("/admin/ai/")) {
@@ -461,11 +661,29 @@ function selectModelChain(taskType, config, hasImage) {
     if (config.openRouterEnabled) {
       chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
     }
+  } else if (taskType === "VIRTUAL_LAB") {
+    chain.push({ provider: "gemini", model: "gemini-2.5-flash", capability: "lab" });
+    if (config.groqEnabled) {
+      chain.push({ provider: "groq", model: config.groqReasoningModel, capability: "reasoning" });
+      chain.push({ provider: "groq", model: "llama-3.3-70b-versatile", capability: "general" });
+    }
+    if (config.openRouterEnabled) {
+      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+    }
+    chain.push({ provider: "github", model: "gpt-4o-mini", capability: "trial" });
+    chain.push({ provider: "mistral", model: "mistral-small-latest", capability: "trial" });
   } else {
     if (config.groqEnabled) {
       chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "general" });
+      chain.push({ provider: "groq", model: "llama-3.3-70b-versatile", capability: "general" });
       chain.push({ provider: "groq", model: config.groqFastModel, capability: "fast" });
     }
+    chain.push({ provider: "gemini", model: "gemini-2.5-flash", capability: "free_api" });
+    chain.push({ provider: "cerebras", model: "llama-3.3-70b", capability: "free_api" });
+    chain.push({ provider: "github", model: "gpt-4o-mini", capability: "trial" });
+    chain.push({ provider: "mistral", model: "mistral-small-latest", capability: "trial" });
+    chain.push({ provider: "nvidia", model: "meta/llama-3.1-70b-instruct", capability: "trial" });
+    chain.push({ provider: "cohere", model: "command-a-03-2025", capability: "trial" });
     if (config.openRouterEnabled) {
       chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
     }
@@ -578,9 +796,7 @@ async function handleRouteRequest(request, env, ctx, jsonResponse, readBodyLimit
   let winner = null;
 
   for (const candidate of chain) {
-    const hasKey =
-      (candidate.provider === "groq" && Boolean(env.GROQ_API_KEY)) ||
-      (candidate.provider === "openrouter" && Boolean(env.OPENROUTER_API_KEY));
+    const hasKey = Boolean(getProviderApiKey(env, candidate.provider));
     if (!hasKey) {
       attempts.push({ ...candidate, skipped: true, reason: "API key not configured" });
       continue;
@@ -798,8 +1014,11 @@ async function invokeFreeProvider({ candidate, env, prompt, systemPrompt, langua
     };
   }
 
-  const endpoint = isOpenRouter ? OPENROUTER_ENDPOINT : GROQ_ENDPOINT;
-  const apiKey = isOpenRouter ? env.OPENROUTER_API_KEY : env.GROQ_API_KEY;
+  const endpoint = getProviderEndpoint(candidate.provider);
+  const apiKey = getProviderApiKey(env, candidate.provider);
+  if (!endpoint || !apiKey) {
+    return { ok: false, status: 400, error: `Provider '${candidate.provider}' not configured.`, latencyMs: 0, cooldownMs: 0 };
+  }
   const headers = {
     Authorization: `Bearer ${apiKey}`,
     "Content-Type": "application/json",
@@ -945,8 +1164,13 @@ async function handleAdminAiStatus(env, jsonResponse) {
     const limit = spec.dailyFreeLimit;
     const remainingToday = Math.max(0, limit - usedToday);
     const percentUsed = limit > 0 ? Math.min(100, Math.round((usedToday * 100) / limit)) : 0;
-    const providerConfigured = spec.provider === "groq" ? groqHasKey : openRouterHasKey;
-    const providerEnabled = spec.provider === "groq" ? config.groqEnabled : config.openRouterEnabled;
+    const providerConfigured = Boolean(getProviderApiKey(env, spec.provider));
+    const providerEnabled =
+      spec.provider === "groq"
+        ? config.groqEnabled
+        : spec.provider === "openrouter"
+          ? config.openRouterEnabled
+          : true;
     const modelEnabled = !disabledSet.has(key);
     const inCooldown = Boolean(activeCooldowns[key]);
     const isActivePrimary =
@@ -1266,6 +1490,105 @@ function clientIpHash(request) {
 function scheduleSave(ctx, promise) {
   if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(promise.catch(() => {}));
   else promise.catch(() => {});
+}
+
+function getProviderEndpoint(provider) {
+  switch (provider) {
+    case "groq": return GROQ_ENDPOINT;
+    case "openrouter": return OPENROUTER_ENDPOINT;
+    case "gemini": return GEMINI_OAI_ENDPOINT;
+    case "mistral": return MISTRAL_ENDPOINT;
+    case "cerebras": return CEREBRAS_ENDPOINT;
+    case "github": return GITHUB_MODELS_ENDPOINT;
+    case "nvidia": return NVIDIA_ENDPOINT;
+    case "cohere": return COHERE_ENDPOINT;
+    default: return null;
+  }
+}
+
+function getProviderApiKey(env, provider) {
+  if (!env) return "";
+  switch (provider) {
+    case "groq": return env.GROQ_API_KEY || "";
+    case "openrouter": return env.OPENROUTER_API_KEY || "";
+    case "gemini": return env.GEMINI_API_KEY || "";
+    case "mistral": return env.MISTRAL_API_KEY || "";
+    case "cerebras": return env.CEREBRAS_API_KEY || "";
+    case "github": return env.GITHUB_MODELS_TOKEN || "";
+    case "nvidia": return env.NVIDIA_API_KEY || "";
+    case "cohere": return env.COHERE_API_KEY || "";
+    default: return "";
+  }
+}
+
+async function loadAppConfig(kv) {
+  const base = defaultAppConfig();
+  if (!kv) return base;
+  const stored = (await kv.get(APP_CONFIG_KEY, "json")) || {};
+  return {
+    ...base,
+    ...stored,
+    features: {
+      ...base.features,
+      ...(stored.features && typeof stored.features === "object" ? stored.features : {}),
+    },
+  };
+}
+
+async function handlePublicAppConfig(env, jsonResponse) {
+  const appConfig = await loadAppConfig(env && env.SUBSCRIPTIONS);
+  return jsonResponse({ ok: true, appConfig }, 200);
+}
+
+async function handleAdminAppConfigUpdate(request, env, jsonResponse, readBodyLimited) {
+  const raw = await readBodyLimited(request, 8192);
+  if (raw === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+  }
+
+  const current = await loadAppConfig(env.SUBSCRIPTIONS);
+  const next = {
+    ...current,
+    features: { ...current.features },
+    updatedAtMs: Date.now(),
+  };
+
+  if (Number.isFinite(body.latestVersionCode)) {
+    next.latestVersionCode = Math.max(1, Math.min(99999, Math.round(body.latestVersionCode)));
+  }
+  if (typeof body.latestVersionName === "string" && body.latestVersionName.trim()) {
+    next.latestVersionName = body.latestVersionName.trim().slice(0, 24);
+  }
+  if (typeof body.updateTitle === "string" && body.updateTitle.trim()) {
+    next.updateTitle = body.updateTitle.trim().slice(0, 80);
+  }
+  if (typeof body.updateMessage === "string") {
+    next.updateMessage = body.updateMessage.trim().slice(0, 400);
+  }
+  if (typeof body.apkDownloadUrl === "string" && body.apkDownloadUrl.trim().startsWith("https://")) {
+    next.apkDownloadUrl = body.apkDownloadUrl.trim().slice(0, 300);
+  }
+  if (typeof body.forceUpdate === "boolean") {
+    next.forceUpdate = body.forceUpdate;
+  }
+  if (Number.isFinite(body.aiVirtualLabDailyFreeLimit)) {
+    next.aiVirtualLabDailyFreeLimit = Math.max(0, Math.min(100, Math.round(body.aiVirtualLabDailyFreeLimit)));
+  }
+  if (body.features && typeof body.features === "object") {
+    const allowedKeys = Object.keys(defaultAppConfig().features);
+    for (const k of allowedKeys) {
+      if (typeof body.features[k] === "boolean") {
+        next.features[k] = body.features[k];
+      }
+    }
+  }
+
+  await env.SUBSCRIPTIONS.put(APP_CONFIG_KEY, JSON.stringify(next), { expirationTtl: QUOTA_TTL_SECONDS });
+  return jsonResponse({ ok: true, appConfig: next }, 200);
 }
 
 async function sha256Hex(text) {
