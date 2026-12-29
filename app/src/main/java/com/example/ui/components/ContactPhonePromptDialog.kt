@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -46,18 +49,27 @@ private val IndianMobileRegex = Regex("^[6-9]\\d{9}$")
 fun ContactPhonePromptDialog(
     activeLanguage: TeachingLanguage,
     initialPhone: String = "",
+    initialCity: String = "",
     initialName: String = "",
-    onSubmit: (phoneDigits: String, name: String) -> Unit,
-    onSkip: () -> Unit,
+    mandatory: Boolean = true,
+    onSubmit: (phoneDigits: String, city: String, name: String) -> Unit,
+    onSkip: (() -> Unit)? = null,
 ) {
     val isHindi = activeLanguage == TeachingLanguage.HINDI
     var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone.filter { it.isDigit() }.take(10)) }
+    var cityInput by remember(initialCity) { mutableStateOf(initialCity) }
     var nameInput by remember(initialName) { mutableStateOf(initialName) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var phoneError by remember { mutableStateOf<String?>(null) }
+    var cityError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
-        onDismissRequest = onSkip,
-        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
+        onDismissRequest = {
+            if (!mandatory) onSkip?.invoke()
+        },
+        properties = DialogProperties(
+            dismissOnBackPress = !mandatory,
+            dismissOnClickOutside = !mandatory,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -69,7 +81,9 @@ fun ContactPhonePromptDialog(
                 .testTag("contact_phone_prompt_dialog"),
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -89,24 +103,39 @@ fun ContactPhonePromptDialog(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = if (isHindi) "फ्री कॉल-बैक / मदद चाहिए?" else "Want a Quick Callback?",
+                        text = when {
+                            mandatory && isHindi -> "आगे बढ़ने के लिए ज़रूरी जानकारी"
+                            mandatory -> "Required Student Details"
+                            isHindi -> "मोबाइल और शहर अपडेट करें"
+                            else -> "Update Phone & City"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
-                        onClick = onSkip,
-                        modifier = Modifier.testTag("contact_phone_close_button"),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    if (!mandatory && onSkip != null) {
+                        IconButton(
+                            onClick = onSkip,
+                            modifier = Modifier.testTag("contact_phone_close_button"),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close")
+                        }
                     }
                 }
 
                 Text(
-                    text = if (isHindi) {
-                        "अपना WhatsApp / मोबाइल नंबर दें ताकि हमारी टीम कॉल करके ₹10 ट्रायल या पढ़ाई में आपकी मदद कर सके। (वैकल्पिक)"
+                    text = if (mandatory) {
+                        if (isHindi) {
+                            "Prof. NEET का उपयोग शुरू करने या जारी रखने के लिए अपना सही 10 अंकों का मोबाइल नंबर और शहर / पता भरना अनिवार्य है।"
+                        } else {
+                            "Please enter your valid 10-digit mobile number and City / Address to continue using Prof. NEET. This step is required."
+                        }
                     } else {
-                        "Share your WhatsApp / mobile number so our mentor team can call and help with the ₹10 trial or any study question. (Optional)"
+                        if (isHindi) {
+                            "अपना WhatsApp / मोबाइल नंबर और शहर / पता अपडेट करें ताकि हमारी टीम आपकी बेहतर मदद कर सके।"
+                        } else {
+                            "Update your WhatsApp / mobile number and City / Address so our mentor team can assist you better."
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -128,9 +157,11 @@ fun ContactPhonePromptDialog(
                     value = phoneInput,
                     onValueChange = { raw ->
                         phoneInput = raw.filter { it.isDigit() }.take(10)
-                        errorText = null
+                        phoneError = null
                     },
-                    label = { Text(if (isHindi) "10 अंकों का मोबाइल / WhatsApp नंबर" else "10-digit Mobile / WhatsApp") },
+                    label = {
+                        Text(if (isHindi) "मोबाइल / WhatsApp नंबर *" else "10-digit Mobile / WhatsApp *")
+                    },
                     prefix = {
                         Text(
                             text = "+91 ",
@@ -140,8 +171,8 @@ fun ContactPhonePromptDialog(
                     },
                     placeholder = { Text("9876543210") },
                     singleLine = true,
-                    isError = errorText != null,
-                    supportingText = errorText?.let { msg -> { Text(msg) } },
+                    isError = phoneError != null,
+                    supportingText = phoneError?.let { msg -> { Text(msg) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -149,40 +180,79 @@ fun ContactPhonePromptDialog(
                         .testTag("contact_phone_input"),
                 )
 
+                OutlinedTextField(
+                    value = cityInput,
+                    onValueChange = { raw ->
+                        cityInput = raw.take(80)
+                        cityError = null
+                    },
+                    label = {
+                        Text(if (isHindi) "शहर / जिला / पूरा पता *" else "City / District / Address *")
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.LocationCity, contentDescription = null) },
+                    placeholder = { Text(if (isHindi) "जैसे: कोटा, राजस्थान" else "e.g. Kota, Rajasthan") },
+                    singleLine = true,
+                    isError = cityError != null,
+                    supportingText = cityError?.let { msg -> { Text(msg) } },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contact_city_input"),
+                )
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    OutlinedButton(
-                        onClick = onSkip,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("contact_phone_skip_button"),
-                    ) {
-                        Text(if (isHindi) "अभी नहीं" else "Skip")
+                    if (!mandatory && onSkip != null) {
+                        OutlinedButton(
+                            onClick = onSkip,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("contact_phone_skip_button"),
+                        ) {
+                            Text(if (isHindi) "बंद करें" else "Cancel")
+                        }
                     }
                     Button(
                         onClick = {
+                            val cleanCity = cityInput.trim()
+                            var valid = true
                             if (!IndianMobileRegex.matches(phoneInput)) {
-                                errorText = if (isHindi) {
+                                phoneError = if (isHindi) {
                                     "कृपया सही 10 अंकों का मोबाइल नंबर लिखें।"
                                 } else {
                                     "Enter a valid 10-digit Indian mobile number."
                                 }
-                            } else {
-                                onSubmit(phoneInput, nameInput.trim())
+                                valid = false
+                            }
+                            if (cleanCity.length < 2) {
+                                cityError = if (isHindi) {
+                                    "कृपया अपना शहर या पता लिखें।"
+                                } else {
+                                    "Please enter your city or address."
+                                }
+                                valid = false
+                            }
+                            if (valid) {
+                                onSubmit(phoneInput, cleanCity, nameInput.trim())
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .weight(1.4f)
+                            .weight(if (mandatory) 1f else 1.4f)
                             .heightIn(min = 48.dp)
                             .testTag("contact_phone_submit_button"),
                     ) {
                         Text(
-                            text = if (isHindi) "नंबर सेव करें" else "Request Callback",
+                            text = when {
+                                mandatory && isHindi -> "सेव करके आगे बढ़ें"
+                                mandatory -> "Save & Continue"
+                                isHindi -> "अपडेट करें"
+                                else -> "Save Changes"
+                            },
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -212,3 +282,4 @@ fun ContactPhonePromptDialog(
         }
     }
 }
+

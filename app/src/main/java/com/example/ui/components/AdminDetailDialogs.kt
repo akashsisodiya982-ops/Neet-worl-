@@ -22,10 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -327,6 +327,9 @@ private fun DetailedAdminUserCard(
                 DetailMetaLine("Reason", user.unpaidReason)
             }
 
+            if (user.city.isNotBlank()) {
+                DetailMetaLine("City / Address", user.city)
+            }
             if (user.phone.isNotBlank()) {
                 val safePhone = user.phone.filter { it.isDigit() }.takeLast(10)
                 val greetingName = user.displayName.takeIf { it.isNotBlank() && !it.startsWith("Website Visitor", ignoreCase = true) } ?: "ji"
@@ -521,7 +524,7 @@ fun UnpauseUserDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Unpause & Set Days", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

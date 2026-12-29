@@ -242,8 +242,8 @@ fun ProfNeetApp() {
     var showSourcePrompt by remember(context) {
         mutableStateOf(AdminMonitor.shouldShowSourcePrompt(context))
     }
-    var showPhonePrompt by remember(context) {
-        mutableStateOf(AdminMonitor.shouldShowPhonePrompt(context))
+    var showContactGate by remember(context) {
+        mutableStateOf(AdminMonitor.shouldShowMandatoryContactGate(context))
     }
     var showManualPhoneDialog by remember { mutableStateOf(false) }
     var showPaywallTour by remember(context) {
@@ -329,7 +329,7 @@ fun ProfNeetApp() {
     val isGated = needsLogin || isLockedBehindPaywall || showLoginPreview
 
     LaunchedEffect(isLockedBehindPaywall, googleAuthState.email) {
-        if (isLockedBehindPaywall) {
+        if (isLockedBehindPaywall && googleAuthState.email.isNotBlank()) {
             AdminMonitor.reportActivity(
                 context = context,
                 email = googleAuthState.email,
@@ -344,7 +344,7 @@ fun ProfNeetApp() {
     }
 
     LaunchedEffect(selectedTab, isGated, googleAuthState.email) {
-        if (!isGated) {
+        if (!isGated && googleAuthState.email.isNotBlank()) {
             val tabName = when (selectedTab) {
                 MainTab.STUDY -> "Study Home"
                 MainTab.BOOKS -> "NCERT Books"
@@ -453,16 +453,18 @@ fun ProfNeetApp() {
                 },
             )
             GuidedTourOverlay(
-                visible = showPaywallTour && !showPhonePrompt,
+                visible = showPaywallTour && (!showContactGate || isAdminCandidate),
                 steps = PaywallTourSteps,
                 activeLanguage = activeLanguage,
                 onStepChanged = { idx, step ->
-                    AdminMonitor.reportActivity(
-                        context = context,
-                        email = googleAuthState.email,
-                        screen = "Paywall Guide",
-                        action = "Tour Step ${idx + 1}: ${step.titleEn}",
-                    )
+                    if (googleAuthState.email.isNotBlank()) {
+                        AdminMonitor.reportActivity(
+                            context = context,
+                            email = googleAuthState.email,
+                            screen = "Paywall Guide",
+                            action = "Tour Step ${idx + 1}: ${step.titleEn}",
+                        )
+                    }
                 },
                 onComplete = {
                     showPaywallTour = false
@@ -473,30 +475,24 @@ fun ProfNeetApp() {
                     GuidedTourPrefs.markPaywallTourSeen(context)
                 },
             )
-            if (showPhonePrompt && !isAdminCandidate) {
+            if (showContactGate && !isAdminCandidate) {
                 ContactPhonePromptDialog(
                     activeLanguage = activeLanguage,
                     initialPhone = AdminMonitor.getSavedPhone(context),
+                    initialCity = AdminMonitor.getSavedCity(context),
                     initialName = googleAuthState.displayName,
-                    onSubmit = { phone, name ->
-                        showPhonePrompt = false
-                        AdminMonitor.savePhoneAndSync(
+                    mandatory = true,
+                    onSubmit = { phone, city, name ->
+                        showContactGate = false
+                        AdminMonitor.saveContactAndSync(
                             context = context,
                             email = googleAuthState.email,
                             phoneDigits = phone,
+                            city = city,
                             studentName = name,
                         )
                     },
-                    onSkip = {
-                        showPhonePrompt = false
-                        AdminMonitor.dismissPhonePrompt(context)
-                        AdminMonitor.reportActivity(
-                            context = context,
-                            email = googleAuthState.email,
-                            screen = "App Popup",
-                            action = "Skipped callback phone popup",
-                        )
-                    },
+                    onSkip = null,
                 )
             }
         }
@@ -604,24 +600,28 @@ fun ProfNeetApp() {
                             onOpenFormulaVault = { showFormulaVault = true },
                             onOpenVirtualLab = {
                                 showVirtualLab = true
-                                AdminMonitor.reportActivity(
-                                    context = context,
-                                    email = googleAuthState.email,
-                                    screen = "Virtual Lab",
-                                    action = "Opened 3D Virtual Lab",
-                                )
+                                if (googleAuthState.email.isNotBlank()) {
+                                    AdminMonitor.reportActivity(
+                                        context = context,
+                                        email = googleAuthState.email,
+                                        screen = "Virtual Lab",
+                                        action = "Opened 3D Virtual Lab",
+                                    )
+                                }
                             },
                             onOpenNotebook = { vm.selectTab(MainTab.NOTEBOOK) },
                             subscriptionState = subscriptionState,
                             onOpenSubscription = {
                                 billingManager.refreshCatalogAndPurchases()
                                 showPaywallSheet = true
-                                AdminMonitor.reportActivity(
-                                    context = context,
-                                    email = googleAuthState.email,
-                                    screen = "Paywall",
-                                    action = "Opened subscription sheet",
-                                )
+                                if (googleAuthState.email.isNotBlank()) {
+                                    AdminMonitor.reportActivity(
+                                        context = context,
+                                        email = googleAuthState.email,
+                                        screen = "Paywall",
+                                        action = "Opened subscription sheet",
+                                    )
+                                }
                             },
                             adminAlertCount = if (isAdminCandidate) adminState.badgeAlertCount else 0,
                             updateNotice = updateNotice,
@@ -635,12 +635,14 @@ fun ProfNeetApp() {
                             },
                             onOpenGuide = {
                                 showMainTour = true
-                                AdminMonitor.reportActivity(
-                                    context = context,
-                                    email = googleAuthState.email,
-                                    screen = "App Guide",
-                                    action = "Started main step guide",
-                                )
+                                if (googleAuthState.email.isNotBlank()) {
+                                    AdminMonitor.reportActivity(
+                                        context = context,
+                                        email = googleAuthState.email,
+                                        screen = "App Guide",
+                                        action = "Started main step guide",
+                                    )
+                                }
                             },
                         )
 
@@ -793,16 +795,18 @@ fun ProfNeetApp() {
         }
 
         GuidedTourOverlay(
-            visible = showMainTour && !showPhonePrompt && !showManualPhoneDialog,
+            visible = showMainTour && (!showContactGate || isAdminCandidate) && !showManualPhoneDialog,
             steps = MainAppTourSteps,
             activeLanguage = activeLanguage,
             onStepChanged = { idx, step ->
-                AdminMonitor.reportActivity(
-                    context = context,
-                    email = googleAuthState.email,
-                    screen = "App Guide",
-                    action = "Tour Step ${idx + 1}: ${step.titleEn}",
-                )
+                if (googleAuthState.email.isNotBlank()) {
+                    AdminMonitor.reportActivity(
+                        context = context,
+                        email = googleAuthState.email,
+                        screen = "App Guide",
+                        action = "Tour Step ${idx + 1}: ${step.titleEn}",
+                    )
+                }
             },
             onComplete = {
                 showMainTour = false
@@ -815,38 +819,34 @@ fun ProfNeetApp() {
         )
     }
 
-    if ((showPhonePrompt && !isAdminCandidate) || showManualPhoneDialog) {
+    val isMandatoryContactOpen = showContactGate && !isAdminCandidate
+    if (isMandatoryContactOpen || showManualPhoneDialog) {
         ContactPhonePromptDialog(
             activeLanguage = activeLanguage,
             initialPhone = AdminMonitor.getSavedPhone(context),
+            initialCity = AdminMonitor.getSavedCity(context),
             initialName = googleAuthState.displayName.ifBlank { profile?.displayName.orEmpty() },
-            onSubmit = { phone, name ->
-                showPhonePrompt = false
+            mandatory = isMandatoryContactOpen,
+            onSubmit = { phone, city, name ->
+                showContactGate = false
                 showManualPhoneDialog = false
-                AdminMonitor.savePhoneAndSync(
+                AdminMonitor.saveContactAndSync(
                     context = context,
                     email = googleAuthState.email,
                     phoneDigits = phone,
+                    city = city,
                     studentName = name,
                 )
                 vm.showMessage(
                     if (activeLanguage == TeachingLanguage.HINDI) {
-                        "धन्यवाद! आपका नंबर सेव हो गया, हमारी टीम जल्द कॉल करेगी।"
+                        "धन्यवाद! आपका नंबर और शहर सेव हो गया है।"
                     } else {
-                        "Thanks! Your callback number is saved. Our team will reach out soon."
+                        "Thanks! Your mobile number & city are saved."
                     },
                 )
             },
-            onSkip = {
-                showPhonePrompt = false
-                showManualPhoneDialog = false
-                AdminMonitor.dismissPhonePrompt(context)
-                AdminMonitor.reportActivity(
-                    context = context,
-                    email = googleAuthState.email,
-                    screen = "App Popup",
-                    action = "Skipped callback phone popup",
-                )
+            onSkip = if (isMandatoryContactOpen) null else {
+                { showManualPhoneDialog = false }
             },
         )
     }
@@ -1081,6 +1081,7 @@ fun ProfNeetApp() {
                 }
 
                 val savedPhone = AdminMonitor.getSavedPhone(context)
+                val savedCity = AdminMonitor.getSavedCity(context)
                 OutlinedButton(
                     onClick = {
                         showSettingsSheet = false
@@ -1094,10 +1095,10 @@ fun ProfNeetApp() {
                     Icon(Icons.Rounded.Call, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        if (savedPhone.isBlank()) {
-                            "Add Callback Number"
+                        if (savedPhone.isBlank() || savedCity.isBlank()) {
+                            "Update Callback Number & City"
                         } else {
-                            "Update Callback Number (+91 $savedPhone)"
+                            "Callback: +91 $savedPhone • $savedCity"
                         },
                     )
                 }

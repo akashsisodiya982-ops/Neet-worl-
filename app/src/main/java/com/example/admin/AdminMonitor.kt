@@ -153,6 +153,7 @@ object AdminMonitor {
         if (!force && now - last < HEARTBEAT_INTERVAL_MS) return
 
         val source = prefs.getString(KEY_SOURCE, "").orEmpty().ifBlank { "unknown" }
+        val pendingVisitorId = prefs.getString("anon_app_visitor_id", null)?.trim().orEmpty()
         prefs.edit { putLong(KEY_LAST_HEARTBEAT_MS, now) }
 
         scope.launch {
@@ -163,13 +164,17 @@ object AdminMonitor {
                     put("source", source)
                     put("appVersion", BuildConfig.VERSION_NAME)
                     put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
+                    if (pendingVisitorId.isNotBlank()) put("linkedVisitorId", pendingVisitorId)
                 }
-                httpRequest(
+                val (code, _) = httpRequest(
                     urlStr = "${backendBaseUrl()}/telemetry/user",
                     method = "POST",
                     bodyJson = payload.toString(),
                     bearerToken = null,
                 )
+                if (code in 200..299 && pendingVisitorId.isNotBlank()) {
+                    prefs.edit { remove("anon_app_visitor_id") }
+                }
             }.onFailure { Log.w(TAG, "Heartbeat skipped: ${it.message}") }
         }
     }
@@ -178,7 +183,9 @@ object AdminMonitor {
     private var lastActivityTimeMs: Long = 0L
 
     private const val KEY_PHONE_SAVED = "callback_phone_saved"
-    private const val KEY_PHONE_PROMPT_DONE = "callback_phone_prompt_done_v1"
+    private const val KEY_CITY_SAVED = "callback_city_saved"
+    private const val KEY_CONTACT_REQUIRED_V2_DONE = "contact_required_v2_done"
+    private val IndianMobilePattern = Regex("^[6-9]\\d{9}$")
 
     fun getSavedPhone(context: Context): String {
         return context.applicationContext
@@ -187,41 +194,52 @@ object AdminMonitor {
             .orEmpty()
     }
 
-    fun shouldShowPhonePrompt(context: Context): Boolean {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_PHONE_SAVED, "").orEmpty()
-        val dismissed = prefs.getBoolean(KEY_PHONE_PROMPT_DONE, false)
-        return saved.isBlank() && !dismissed
-    }
-
-    fun dismissPhonePrompt(context: Context) {
-        context.applicationContext
+    fun getSavedCity(context: Context): String {
+        return context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putBoolean(KEY_PHONE_PROMPT_DONE, true) }
+            .getString(KEY_CITY_SAVED, "")
+            .orEmpty()
     }
 
-    fun savePhoneAndSync(
+    /**
+     * Mandatory gate for BOTH new and existing users (app & web).
+     * Forces re-entry if either valid 10-digit Indian phone OR city/address is missing,
+     * or if the user had only seen/skipped the old v1 optional prompt.
+     */
+    fun shouldShowMandatoryContactGate(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedPhone = prefs.getString(KEY_PHONE_SAVED, "").orEmpty()
+        val savedCity = prefs.getString(KEY_CITY_SAVED, "").orEmpty().trim()
+        val v2Done = prefs.getBoolean(KEY_CONTACT_REQUIRED_V2_DONE, false)
+        return !v2Done || !IndianMobilePattern.matches(savedPhone) || savedCity.length < 2
+    }
+
+    fun saveContactAndSync(
         context: Context,
         email: String,
         phoneDigits: String,
+        city: String,
         studentName: String = "",
     ) {
         val cleanDigits = phoneDigits.filter { it.isDigit() }
             .removePrefix("91")
             .takeLast(10)
-        if (cleanDigits.length != 10) return
+        val cleanCity = city.trim().take(80)
+        if (!IndianMobilePattern.matches(cleanDigits) || cleanCity.length < 2) return
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit {
                 putString(KEY_PHONE_SAVED, cleanDigits)
-                putBoolean(KEY_PHONE_PROMPT_DONE, true)
+                putString(KEY_CITY_SAVED, cleanCity)
+                putBoolean(KEY_CONTACT_REQUIRED_V2_DONE, true)
             }
         reportActivity(
             context = context,
             email = email,
-            screen = "App Popup",
-            action = "Submitted callback phone",
+            screen = "App Contact Gate",
+            action = "Submitted required mobile & city",
             phone = cleanDigits,
+            city = cleanCity,
             studentName = studentName,
             force = true,
         )
@@ -234,6 +252,7 @@ object AdminMonitor {
         action: String,
         unpaidReason: String = "",
         phone: String = "",
+        city: String = "",
         studentName: String = "",
         force: Boolean = false,
     ) {
@@ -251,6 +270,10 @@ object AdminMonitor {
         lastActivityKey = key
         lastActivityTimeMs = now
 
+        val pendingLinkedVisitor = if (hasEmail) {
+            prefs.getString("anon_app_visitor_id", null)?.trim().orEmpty()
+        } else ""
+
         val visitorId = if (!hasEmail) {
             val existing = prefs.getString("anon_app_visitor_id", null)
             if (!existing.isNullOrBlank()) {
@@ -265,7 +288,12 @@ object AdminMonitor {
         scope.launch {
             runCatching {
                 val payload = JSONObject().apply {
-                    if (hasEmail) put("email", cleanEmail) else put("visitorId", visitorId)
+                    if (hasEmail) {
+                        put("email", cleanEmail)
+                        if (pendingLinkedVisitor.isNotBlank()) put("linkedVisitorId", pendingLinkedVisitor)
+                    } else {
+                        put("visitorId", visitorId)
+                    }
                     put("platform", "APP")
                     put("screen", screen.take(60))
                     put("action", action.take(100))
@@ -273,14 +301,18 @@ object AdminMonitor {
                     put("appVersion", BuildConfig.VERSION_NAME)
                     if (unpaidReason.isNotBlank()) put("unpaidReason", unpaidReason.take(80))
                     if (phone.isNotBlank()) put("phone", phone.take(15))
+                    if (city.isNotBlank()) put("city", city.take(80))
                     if (studentName.isNotBlank()) put("studentName", studentName.take(60))
                 }
-                httpRequest(
+                val (code, _) = httpRequest(
                     urlStr = "${backendBaseUrl()}/telemetry/event",
                     method = "POST",
                     bodyJson = payload.toString(),
                     bearerToken = null,
                 )
+                if (code in 200..299 && pendingLinkedVisitor.isNotBlank()) {
+                    prefs.edit { remove("anon_app_visitor_id") }
+                }
             }.onFailure { Log.w(TAG, "Activity report skipped: ${it.message}") }
         }
     }
@@ -1066,6 +1098,7 @@ object AdminMonitor {
                             unpaidFeedback = o.optString("unpaidFeedback"),
                             phone = o.optString("phone"),
                             phoneCapturedAtMs = o.optLong("phoneCapturedAtMs", 0L),
+                            city = o.optString("city"),
                             checkoutAttempts = o.optInt("checkoutAttempts", 0),
                             paywallViews = o.optInt("paywallViews", 0),
                             isAnonymousVisitor = o.optBoolean("isAnonymousVisitor", false),

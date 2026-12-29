@@ -833,14 +833,14 @@
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="contactModalTitle" class="modal-title"
-            data-en="Need Help? Get a Quick Callback &#128222;"
-            data-hi="मदद चाहिए? जल्दी कॉल-बैक पाएं &#128222;">Need Help? Get a Quick Callback &#128222;</h3>
-        <button type="button" id="contactModalClose" class="modal-close" aria-label="Close popup">✕</button>
+            data-en="Required Details to Continue &#128222;"
+            data-hi="आगे बढ़ने के लिए ज़रूरी जानकारी &#128222;">Required Details to Continue &#128222;</h3>
+        <button type="button" id="contactModalClose" class="modal-close" aria-label="Close popup" style="display:none;">✕</button>
       </div>
       <p class="modal-desc"
-         data-en="Share your WhatsApp / mobile number so our mentor team can call and help you with the ₹10 trial, APK download, or any NEET doubt. (Optional)"
-         data-hi="अपना WhatsApp / मोबाइल नंबर दें ताकि हमारी मेंटर टीम कॉल करके ₹10 ट्रायल, APK डाउनलोड या पढ़ाई में आपकी मदद कर सके। (वैकल्पिक)">
-        Share your WhatsApp / mobile number so our mentor team can call and help you with the ₹10 trial, APK download, or any NEET doubt. (Optional)
+         data-en="Please enter your valid 10-digit mobile / WhatsApp number and City / Address to continue on Prof. NEET. This step is mandatory for all new and existing students."
+         data-hi="Prof. NEET पर आगे बढ़ने के लिए अपना सही 10 अंकों का मोबाइल / WhatsApp नंबर और शहर / पता भरना अनिवार्य है। यह सभी नए और पुराने छात्रों के लिए ज़रूरी है।">
+        Please enter your valid 10-digit mobile / WhatsApp number and City / Address to continue on Prof. NEET. This step is mandatory for all new and existing students.
       </p>
       <form id="contactModalForm">
         <label class="modal-label" for="visitorNameInput"
@@ -850,26 +850,32 @@
                placeholder="e.g. Rohan Sharma" />
 
         <label class="modal-label" for="visitorPhoneInput"
-               data-en="Mobile / WhatsApp Number"
-               data-hi="मोबाइल / WhatsApp नंबर">Mobile / WhatsApp Number</label>
+               data-en="Mobile / WhatsApp Number *"
+               data-hi="मोबाइल / WhatsApp नंबर *">Mobile / WhatsApp Number *</label>
         <div class="phone-row">
           <span class="phone-prefix">+91</span>
           <input id="visitorPhoneInput" class="modal-input" type="tel" inputmode="numeric" maxlength="10"
-                 autocomplete="tel-national" placeholder="9876543210" />
+                 autocomplete="tel-national" placeholder="9876543210" required />
         </div>
+
+        <label class="modal-label" for="visitorCityInput"
+               data-en="City / District / Address *"
+               data-hi="शहर / जिला / पूरा पता *">City / District / Address *</label>
+        <input id="visitorCityInput" class="modal-input" type="text" maxlength="80" autocomplete="address-level2"
+               placeholder="e.g. Kota, Rajasthan" required />
 
         <p id="contactModalError" class="modal-error"></p>
         <p id="contactModalSuccess" class="modal-success"
-           data-en="Thank you! Our team will contact you soon."
-           data-hi="धन्यवाद! हमारी टीम जल्द ही आपसे संपर्क करेगी।">Thank you! Our team will contact you soon.</p>
+           data-en="Thank you! Details saved — continuing now."
+           data-hi="धन्यवाद! जानकारी सेव हो गई — अब आगे बढ़ रहे हैं।">Thank you! Details saved — continuing now.</p>
 
         <div class="modal-actions">
-          <button type="button" id="contactModalSkip" class="modal-skip"
-                  data-en="Skip for now"
-                  data-hi="अभी नहीं">Skip for now</button>
-          <button type="submit" id="contactModalSubmit" class="modal-submit"
-                  data-en="Request Callback"
-                  data-hi="नंबर सेव करें">Request Callback</button>
+          <button type="button" id="contactModalSkip" class="modal-skip" style="display:none;"
+                  data-en="Cancel"
+                  data-hi="बंद करें">Cancel</button>
+          <button type="submit" id="contactModalSubmit" class="modal-submit" style="flex:1;"
+                  data-en="Save &amp; Continue"
+                  data-hi="सेव करके आगे बढ़ें">Save &amp; Continue</button>
         </div>
       </form>
       <p class="modal-note"
@@ -924,6 +930,7 @@
           };
           if (unpaidReason) payload.unpaidReason = unpaidReason;
           if (extra && extra.phone) payload.phone = extra.phone;
+          if (extra && extra.city) payload.city = extra.city;
           if (extra && extra.studentName) payload.studentName = extra.studentName;
           fetch(TELEMETRY_URL, {
             method: "POST",
@@ -1154,40 +1161,81 @@
         });
       }
 
-      // First-visit Callback Phone Popup
-      var PHONE_PROMPT_KEY = "prof_neet_phone_prompt_done_v1";
+      // Mandatory Mobile + City/Address Gate (applies to ALL new and existing visitors)
+      var CONTACT_REQUIRED_KEY = "prof_neet_contact_required_v2";
+      var SAVED_PHONE_KEY = "prof_neet_saved_phone";
+      var SAVED_CITY_KEY = "prof_neet_saved_city";
+      var SAVED_NAME_KEY = "prof_neet_saved_name";
       var contactOverlay = document.getElementById("contactModalOverlay");
       var contactClose = document.getElementById("contactModalClose");
       var contactSkip = document.getElementById("contactModalSkip");
       var contactForm = document.getElementById("contactModalForm");
       var contactNameInput = document.getElementById("visitorNameInput");
       var contactPhoneInput = document.getElementById("visitorPhoneInput");
+      var contactCityInput = document.getElementById("visitorCityInput");
       var contactError = document.getElementById("contactModalError");
       var contactSuccess = document.getElementById("contactModalSuccess");
       var openCallbackBtn = document.getElementById("openCallbackBtn");
+      var isMandatoryContact = false;
 
-      function openContactModal() {
-        if (!contactOverlay) return;
-        if (contactError) contactError.style.display = "none";
-        if (contactSuccess) contactSuccess.style.display = "none";
-        contactOverlay.classList.add("open");
-      }
-
-      function closeContactModal(markDone) {
-        if (contactOverlay) contactOverlay.classList.remove("open");
-        if (markDone) {
-          try { localStorage.setItem(PHONE_PROMPT_KEY, "1"); } catch (e) {}
+      function needsMandatoryContact() {
+        try {
+          var done = localStorage.getItem(CONTACT_REQUIRED_KEY) === "1";
+          var phone = (localStorage.getItem(SAVED_PHONE_KEY) || "").replace(/\D/g, "");
+          var city = (localStorage.getItem(SAVED_CITY_KEY) || "").trim();
+          return !done || !/^[6-9]\d{9}$/.test(phone) || city.length < 2;
+        } catch (e) {
+          return true;
         }
       }
 
-      if (contactClose) contactClose.addEventListener("click", function () { closeContactModal(true); });
+      function openContactModal(mandatoryMode) {
+        if (!contactOverlay) return;
+        isMandatoryContact = Boolean(mandatoryMode);
+        if (contactError) contactError.style.display = "none";
+        if (contactSuccess) contactSuccess.style.display = "none";
+        if (contactClose) contactClose.style.display = isMandatoryContact ? "none" : "inline-flex";
+        if (contactSkip) contactSkip.style.display = isMandatoryContact ? "none" : "inline-block";
+        try {
+          if (contactPhoneInput && !contactPhoneInput.value) contactPhoneInput.value = localStorage.getItem(SAVED_PHONE_KEY) || "";
+          if (contactCityInput && !contactCityInput.value) contactCityInput.value = localStorage.getItem(SAVED_CITY_KEY) || "";
+          if (contactNameInput && !contactNameInput.value) contactNameInput.value = localStorage.getItem(SAVED_NAME_KEY) || "";
+        } catch (e) {}
+        document.body.style.overflow = "hidden";
+        contactOverlay.classList.add("open");
+      }
+
+      function closeContactModal(forceUnlock) {
+        if (isMandatoryContact && !forceUnlock) return;
+        if (contactOverlay) contactOverlay.classList.remove("open");
+        document.body.style.overflow = "";
+        isMandatoryContact = false;
+      }
+
+      if (contactClose) {
+        contactClose.addEventListener("click", function () { closeContactModal(false); });
+      }
       if (contactSkip) {
-        contactSkip.addEventListener("click", function () {
-          trackEvent("Website Popup", "Skipped callback popup");
-          closeContactModal(true);
+        contactSkip.addEventListener("click", function () { closeContactModal(false); });
+      }
+      if (contactOverlay) {
+        contactOverlay.addEventListener("click", function (ev) {
+          if (ev.target === contactOverlay && !isMandatoryContact) {
+            closeContactModal(false);
+          }
         });
       }
-      if (openCallbackBtn) openCallbackBtn.addEventListener("click", openContactModal);
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape" && isMandatoryContact) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      });
+      if (openCallbackBtn) {
+        openCallbackBtn.addEventListener("click", function () {
+          openContactModal(needsMandatoryContact());
+        });
+      }
       if (contactPhoneInput) {
         contactPhoneInput.addEventListener("input", function () {
           this.value = this.value.replace(/\D/g, "").slice(0, 10);
@@ -1199,6 +1247,7 @@
           ev.preventDefault();
           var isHindi = document.documentElement.lang === "hi";
           var digits = (contactPhoneInput && contactPhoneInput.value ? contactPhoneInput.value : "").replace(/\D/g, "");
+          var city = (contactCityInput && contactCityInput.value ? contactCityInput.value : "").trim();
           if (!/^[6-9]\d{9}$/.test(digits)) {
             if (contactError) {
               contactError.textContent = isHindi
@@ -1208,23 +1257,36 @@
             }
             return;
           }
+          if (city.length < 2) {
+            if (contactError) {
+              contactError.textContent = isHindi
+                ? "कृपया अपना शहर या पूरा पता दर्ज करें।"
+                : "Please enter your city, district, or address.";
+              contactError.style.display = "block";
+            }
+            return;
+          }
           if (contactError) contactError.style.display = "none";
           var visitorName = contactNameInput && contactNameInput.value ? contactNameInput.value.trim() : "";
-          trackEvent("Website Popup", "Submitted callback phone", "", {
+          trackEvent("Website Contact Gate", "Submitted required mobile & city", "", {
             phone: digits,
+            city: city,
             studentName: visitorName
           });
           if (contactSuccess) contactSuccess.style.display = "block";
-          try { localStorage.setItem(PHONE_PROMPT_KEY, "1"); } catch (e) {}
-          setTimeout(function () { closeContactModal(true); }, 1100);
+          try {
+            localStorage.setItem(CONTACT_REQUIRED_KEY, "1");
+            localStorage.setItem(SAVED_PHONE_KEY, digits);
+            localStorage.setItem(SAVED_CITY_KEY, city);
+            if (visitorName) localStorage.setItem(SAVED_NAME_KEY, visitorName);
+          } catch (e) {}
+          setTimeout(function () { closeContactModal(true); }, 600);
         });
       }
 
-      try {
-        if (!localStorage.getItem(PHONE_PROMPT_KEY)) {
-          setTimeout(openContactModal, 900);
-        }
-      } catch (e) {}
+      if (needsMandatoryContact()) {
+        openContactModal(true);
+      }
     })();
   </script>
 </body>

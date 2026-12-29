@@ -15,6 +15,9 @@ function createMemoryKv() {
     async put(key, value) {
       store.set(key, String(value));
     },
+    async delete(key) {
+      store.delete(key);
+    },
     async list({ prefix = "", limit = 100 } = {}) {
       const keys = [...store.keys()]
         .filter((k) => k.startsWith(prefix))
@@ -991,4 +994,69 @@ test("Admin unpause supports manual days and planType selection while preserving
   assert.equal(saved.lastAdminAction, "admin_unpause");
 });
 
+test("APP-only anonymous visitor stays APP (not APP+WEB), saves city, and merges cleanly into signed-in account", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary } = await import("./admin.js");
 
+  // 1. Anonymous APP event (e.g. before sign-in finishes)
+  const rAnon = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "app_9988aabbccdd",
+        platform: "APP",
+        screen: "App Guide",
+        action: "Tour Step 5: 3D Virtual Lab",
+        phone: "9876543210",
+        city: "Indore, MP",
+      }),
+    }),
+    env
+  );
+  assert.equal(rAnon.status, 200);
+  const anonResp = await rAnon.json();
+  assert.equal(anonResp.phoneSaved, true);
+  assert.equal(anonResp.citySaved, true);
+
+  const summaryBefore = await (
+    await handleAdminSummary(env, (payload, status = 200) => new Response(JSON.stringify(payload), { status }))
+  ).json();
+  const ghost = summaryBefore.users.find((u) => u.isAnonymousVisitor === true);
+  assert.ok(ghost);
+  assert.equal(ghost.platform, "APP");
+  assert.ok(ghost.displayName.startsWith("App Visitor #"));
+  assert.equal(ghost.unpaidReason, "Using app without sign-in");
+  assert.equal(ghost.city, "Indore, MP");
+  assert.equal(summaryBefore.funnelStats.bothPlatforms, 0);
+  assert.equal(summaryBefore.funnelStats.appUsers, 1);
+
+  // 2. User signs in and sends heartbeat with linkedVisitorId -> merges phone & city, deletes ghost
+  const rHb = await worker.fetch(
+    new Request("https://verify.example/telemetry/user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "mergedstudent@example.com",
+        displayName: "Aarav Verma",
+        platform: "APP",
+        linkedVisitorId: "app_9988aabbccdd",
+      }),
+    }),
+    env
+  );
+  assert.equal(rHb.status, 200);
+
+  const ghostAfter = await env.SUBSCRIPTIONS.get("visitor:app_9988aabbccdd", "json");
+  assert.equal(ghostAfter, null);
+
+  const summaryAfter = await (
+    await handleAdminSummary(env, (payload, status = 200) => new Response(JSON.stringify(payload), { status }))
+  ).json();
+  assert.equal(summaryAfter.users.some((u) => u.isAnonymousVisitor), false);
+  const merged = summaryAfter.users.find((u) => u.email === "mergedstudent@example.com");
+  assert.ok(merged);
+  assert.equal(merged.platform, "APP");
+  assert.equal(merged.phone, "9876543210");
+  assert.equal(merged.city, "Indore, MP");
+});

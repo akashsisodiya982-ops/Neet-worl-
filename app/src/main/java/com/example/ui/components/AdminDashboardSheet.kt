@@ -708,7 +708,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
             value = searchQuery,
             onValueChange = onSearchChange,
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            label = { Text("Search email, phone, name, or pay_...") },
+            label = { Text("Search email, phone, city, name, or pay_...") },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -738,6 +738,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
         val matchesQuery = q.isEmpty() ||
             u.email.lowercase().contains(q) ||
             u.phone.lowercase().contains(q) ||
+            u.city.lowercase().contains(q) ||
             u.displayName.lowercase().contains(q) ||
             u.paymentId.lowercase().contains(q) ||
             u.verificationLabel.lowercase().contains(q) ||
@@ -1390,6 +1391,14 @@ private fun UserAdminCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                        if (user.city.isNotBlank()) {
+                            Text(
+                                text = "City / Address: ${user.city}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

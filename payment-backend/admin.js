@@ -111,25 +111,42 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
   const displayName = cleanString(body?.displayName, 80);
   const appVersion = cleanString(body?.appVersion, 24);
   const deviceModel = cleanString(body?.deviceModel, 60);
+  const rawLinkedVisitor = typeof body?.linkedVisitorId === "string" ? body.linkedVisitorId.trim() : "";
+  const linkedVisitorId = VISITOR_ID_RE.test(rawLinkedVisitor) ? rawLinkedVisitor : "";
   const now = Date.now();
 
   const key = `user:${email}`;
   const existing = (await env.SUBSCRIPTIONS.get(key, "json")) || null;
+  let mergedVisitor = null;
+  if (linkedVisitorId) {
+    mergedVisitor = (await env.SUBSCRIPTIONS.get(`visitor:${linkedVisitorId}`, "json")) || null;
+  }
+
   const firstSeenMs =
-    existing && Number.isFinite(existing.firstSeenMs) ? existing.firstSeenMs : now;
+    existing && Number.isFinite(existing.firstSeenMs)
+      ? existing.firstSeenMs
+      : mergedVisitor && Number.isFinite(mergedVisitor.firstSeenMs)
+        ? mergedVisitor.firstSeenMs
+        : now;
   const finalSource =
     existing && existing.source && existing.source !== "unknown"
       ? existing.source
-      : source || existing?.source || "unknown";
+      : source || mergedVisitor?.source || existing?.source || "unknown";
 
   const record = {
     ...(existing || {}),
     email,
-    displayName: displayName || existing?.displayName || "",
+    displayName: displayName || existing?.displayName || mergedVisitor?.displayName || "",
     source: finalSource,
     appVersion: appVersion || existing?.appVersion || "",
     deviceModel: deviceModel || existing?.deviceModel || "",
-    platforms: mergePlatforms(existing?.platforms, "APP"),
+    phone: existing?.phone || mergedVisitor?.phone || "",
+    phoneCapturedAtMs: Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
+    city: existing?.city || mergedVisitor?.city || "",
+    platforms: mergePlatforms(
+      mergePlatforms(existing?.platforms, mergedVisitor?.platforms?.includes("WEB") ? "WEB" : ""),
+      "APP"
+    ),
     lastPlatform: "APP",
     firstSeenMs,
     lastSeenMs: now,
@@ -138,6 +155,10 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
   await env.SUBSCRIPTIONS.put(key, JSON.stringify(record), {
     expirationTtl: USER_TTL_SECONDS,
   });
+
+  if (linkedVisitorId && mergedVisitor && typeof env.SUBSCRIPTIONS.delete === "function") {
+    await env.SUBSCRIPTIONS.delete(`visitor:${linkedVisitorId}`);
+  }
 
   return jsonResponse({ ok: true, source: finalSource }, 200);
 }
@@ -169,7 +190,10 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const action = cleanString(body?.action, 100);
   const unpaidReason = cleanString(body?.unpaidReason, 80);
   const studentName = cleanString(body?.studentName, 60);
+  const city = cleanString(body?.city, 80);
   const normalizedPhone = normalizeIndianPhone(body?.phone);
+  const rawLinkedVisitor = typeof body?.linkedVisitorId === "string" ? body.linkedVisitorId.trim() : "";
+  const linkedVisitorId = VISITOR_ID_RE.test(rawLinkedVisitor) ? rawLinkedVisitor : "";
   const rawSource = String(body?.source || "").trim().toLowerCase();
   const source = VALID_SOURCES.has(rawSource) ? rawSource : platform === "WEB" ? "website" : "";
   const appVersion = cleanString(body?.appVersion, 24);
@@ -188,33 +212,58 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
 
   const key = email ? `user:${email}` : `visitor:${visitorId}`;
   const existing = (await env.SUBSCRIPTIONS.get(key, "json")) || null;
+  let mergedVisitor = null;
+  if (email && linkedVisitorId) {
+    mergedVisitor = (await env.SUBSCRIPTIONS.get(`visitor:${linkedVisitorId}`, "json")) || null;
+  }
+
   const firstSeenMs =
-    existing && Number.isFinite(existing.firstSeenMs) ? existing.firstSeenMs : now;
+    existing && Number.isFinite(existing.firstSeenMs)
+      ? existing.firstSeenMs
+      : mergedVisitor && Number.isFinite(mergedVisitor.firstSeenMs)
+        ? mergedVisitor.firstSeenMs
+        : now;
   const finalSource =
     existing && existing.source && existing.source !== "unknown"
       ? existing.source
-      : source || existing?.source || "unknown";
+      : source || mergedVisitor?.source || existing?.source || "unknown";
+
+  const defaultVisitorName =
+    platform === "APP" || visitorId.startsWith("app_")
+      ? `App Visitor #${visitorId.slice(-4).toUpperCase()}`
+      : `Website Visitor #${visitorId.slice(-4).toUpperCase()}`;
 
   const finalDisplayName =
     studentName ||
     existing?.displayName ||
-    (email ? "" : `Website Visitor #${visitorId.slice(-4).toUpperCase()}`);
+    mergedVisitor?.displayName ||
+    (email ? "" : defaultVisitorName);
 
+  const existingPlatforms = existing?.platforms || mergedVisitor?.platforms;
   const record = {
     ...(existing || {}),
     ...(email ? { email } : { visitorId, isAnonymousVisitor: true }),
     displayName: finalDisplayName,
     source: finalSource,
     appVersion: appVersion || existing?.appVersion || "",
-    platforms: mergePlatforms(existing?.platforms, platform),
+    platforms: mergePlatforms(existingPlatforms, platform),
     lastPlatform: platform,
-    lastScreen: screen || existing?.lastScreen || "",
-    lastAction: action || existing?.lastAction || "",
-    unpaidFeedback: unpaidReason || existing?.unpaidFeedback || "",
-    phone: normalizedPhone || existing?.phone || "",
-    phoneCapturedAtMs: normalizedPhone ? now : Number(existing?.phoneCapturedAtMs || 0),
-    paywallViews: Number(existing?.paywallViews || 0) + (isPaywallView ? 1 : 0),
-    checkoutAttempts: Number(existing?.checkoutAttempts || 0) + (isCheckoutAttempt ? 1 : 0),
+    lastScreen: screen || existing?.lastScreen || mergedVisitor?.lastScreen || "",
+    lastAction: action || existing?.lastAction || mergedVisitor?.lastAction || "",
+    unpaidFeedback: unpaidReason || existing?.unpaidFeedback || mergedVisitor?.unpaidFeedback || "",
+    phone: normalizedPhone || existing?.phone || mergedVisitor?.phone || "",
+    phoneCapturedAtMs: normalizedPhone
+      ? now
+      : Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
+    city: city || existing?.city || mergedVisitor?.city || "",
+    paywallViews:
+      Number(existing?.paywallViews || 0) +
+      Number(mergedVisitor?.paywallViews || 0) +
+      (isPaywallView ? 1 : 0),
+    checkoutAttempts:
+      Number(existing?.checkoutAttempts || 0) +
+      Number(mergedVisitor?.checkoutAttempts || 0) +
+      (isCheckoutAttempt ? 1 : 0),
     firstSeenMs,
     lastSeenMs: now,
   };
@@ -223,8 +272,18 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     expirationTtl: email ? USER_TTL_SECONDS : VISITOR_TTL_SECONDS,
   });
 
+  if (email && linkedVisitorId && mergedVisitor && typeof env.SUBSCRIPTIONS.delete === "function") {
+    await env.SUBSCRIPTIONS.delete(`visitor:${linkedVisitorId}`);
+  }
+
   return jsonResponse(
-    { ok: true, platform, keyType: email ? "user" : "visitor", phoneSaved: Boolean(normalizedPhone) },
+    {
+      ok: true,
+      platform,
+      keyType: email ? "user" : "visitor",
+      phoneSaved: Boolean(normalizedPhone),
+      citySaved: Boolean(city),
+    },
     200
   );
 }
@@ -395,6 +454,7 @@ async function handleAdminSummary(env, jsonResponse) {
       lastAction: d.lastAction || "",
       unpaidFeedback: d.unpaidFeedback || "",
       phone: d.phone || "",
+      city: d.city || "",
       phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
       paywallViews: Number(d.paywallViews || 0),
       checkoutAttempts: Number(d.checkoutAttempts || 0),
@@ -448,6 +508,7 @@ async function handleAdminSummary(env, jsonResponse) {
       unpaidFeedback: "",
       phone: "",
       phoneCapturedAtMs: 0,
+      city: "",
       paywallViews: 0,
       checkoutAttempts: 0,
       isAnonymousVisitor: false,
@@ -547,7 +608,7 @@ async function handleAdminSummary(env, jsonResponse) {
     userMap.set(item.email, existing);
   }
 
-  // Merge anonymous website visitors (no fake email addresses)
+  // Merge anonymous visitors cleanly — NEVER mislabel APP-only visitors as Website / APP+WEB!
   const visitorRecords = await Promise.all(
     visitorKeys.map(async (k) => {
       const data = await env.SUBSCRIPTIONS.get(k.name, "json");
@@ -558,27 +619,40 @@ async function handleAdminSummary(env, jsonResponse) {
   for (const item of visitorRecords) {
     if (!item || !item.id) continue;
     const d = item.data;
-    const platforms = normalizePlatformArray(d.platforms, "WEB");
+    const fallbackPlatform =
+      d.lastPlatform === "APP" || item.id.startsWith("app_") ? "APP" : "WEB";
+    const rawPlatforms = Array.isArray(d.platforms) && d.platforms.length > 0 ? d.platforms : [fallbackPlatform];
+    const platforms = normalizePlatformArray(rawPlatforms, fallbackPlatform);
+    const badge = formatPlatformBadge(platforms);
+    const isAppOnly = badge === "APP";
+    const cleanedDisplayName =
+      d.displayName && !(isAppOnly && String(d.displayName).startsWith("Website Visitor"))
+        ? d.displayName
+        : isAppOnly
+          ? `App Visitor #${item.id.slice(-4).toUpperCase()}`
+          : `Website Visitor #${item.id.slice(-4).toUpperCase()}`;
+
     anonVisitors.push({
       email: `visitor:${item.id}`,
-      displayName: d.displayName || `Website Visitor #${item.id.slice(-4).toUpperCase()}`,
-      source: d.source || "website",
-      appVersion: d.appVersion || "Web",
+      displayName: cleanedDisplayName,
+      source: d.source || (isAppOnly ? "unknown" : "website"),
+      appVersion: d.appVersion || (isAppOnly ? "App" : "Web"),
       firstSeenMs: Number(d.firstSeenMs || 0),
       lastSeenMs: Number(d.lastSeenMs || 0),
       status: "NO_PAYMENT",
-      plan: "Website Visitor",
+      plan: isAppOnly ? "Not Signed In (App)" : "Website Visitor",
       expiresAtMs: 0,
       paymentId: "",
       hasMonthly: false,
       hasTrial: false,
       platforms,
-      platform: formatPlatformBadge(platforms),
-      lastScreen: d.lastScreen || "Website Home",
-      lastAction: d.lastAction || "Browsing website",
+      platform: badge,
+      lastScreen: d.lastScreen || (isAppOnly ? "App Screen" : "Website Home"),
+      lastAction: d.lastAction || (isAppOnly ? "Opened app without sign-in" : "Browsing website"),
       unpaidFeedback: d.unpaidFeedback || "",
       phone: d.phone || "",
       phoneCapturedAtMs: Number(d.phoneCapturedAtMs || 0),
+      city: d.city || "",
       paywallViews: Number(d.paywallViews || 0),
       checkoutAttempts: Number(d.checkoutAttempts || 0),
       isAnonymousVisitor: true,
@@ -746,6 +820,7 @@ async function handleAdminSummary(env, jsonResponse) {
         unpaidFeedback: u.unpaidFeedback,
         phone: u.phone || "",
         phoneCapturedAtMs: Number(u.phoneCapturedAtMs || 0),
+        city: u.city || "",
         checkoutAttempts: u.checkoutAttempts,
         paywallViews: u.paywallViews,
         isAnonymousVisitor: u.isAnonymousVisitor,
@@ -1129,7 +1204,11 @@ function deriveUnpaidReason(u, now) {
   if (u.status === "TRIAL_EXPIRED") return "Trial expired — recharge due";
   if (u.checkoutAttempts > 0) return "Checkout opened, payment not completed";
   if (u.paywallViews > 0) return "Viewed paywall / pricing";
-  if (u.isAnonymousVisitor) return "Browsing website (not signed in)";
+  if (u.isAnonymousVisitor) {
+    return u.platform === "APP"
+      ? "Using app without sign-in"
+      : "Browsing website (not signed in)";
+  }
   if (u.expiresAtMs > 0 && u.expiresAtMs <= now) return "Trial expired — recharge due";
   return "Exploring app";
 }
