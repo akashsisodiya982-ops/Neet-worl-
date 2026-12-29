@@ -297,6 +297,15 @@ private fun DetailedAdminUserCard(
             }
 
             DetailMetaLine("Platform", "${user.platform} • App: ${user.appVersion.ifBlank { "—" }}")
+            if (user.isOnline) {
+                DetailMetaLine("Live Status", "ONLINE NOW (active in last 5 min)")
+            }
+            if (user.activeAiModelLabel.isNotBlank() || user.activeAiModel.isNotBlank()) {
+                DetailMetaLine(
+                    "AI Model",
+                    listOf(user.activeAiModelLabel, user.activeAiModel).filter { it.isNotBlank() }.distinct().joinToString(" • "),
+                )
+            }
             DetailMetaLine("Plan & Status", "${user.plan} (${if (user.blocked) "BLOCKED" else user.status})")
             if (user.blocked && user.blockReason.isNotBlank()) {
                 DetailMetaLine("Block Reason", user.blockReason)

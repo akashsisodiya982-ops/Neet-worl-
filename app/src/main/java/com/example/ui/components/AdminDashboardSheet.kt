@@ -87,6 +87,7 @@ import com.example.admin.AdminSummary
 import com.example.admin.AdminUiState
 import com.example.admin.AdminUserEntry
 import com.example.admin.RemoteAppConfig
+import com.example.ui.theme.SuccessEmerald
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,6 +95,7 @@ import java.util.Locale
 private val AdminTabs = listOf("Overview", "Users", "Alerts", "AI", "Controls")
 private val UserFilters = listOf(
     "ALL" to "All",
+    "ONLINE" to "Online Now",
     "VERIFIED_PAID" to "Razorpay Paid",
     "MANUAL_GRANT" to "Manual/Free",
     "HAS_PHONE" to "With Phone",
@@ -575,6 +577,102 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
     }
     val expiredUsers = allUsers.filter { it.status == "TRIAL_EXPIRED" }
 
+    val onlineUsersList = allUsers.filter { it.isOnline }
+    val funnel = summary.funnelStats
+
+    item {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = SuccessEmerald.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, SuccessEmerald.copy(alpha = 0.45f)),
+            onClick = {
+                onOpenDrillDown(
+                    AdminDrillDownTarget.UsersList(
+                        title = "Online Right Now (${funnel.onlineUsers})",
+                        subtitle = "Active in last 5 min • App: ${funnel.onlineAppUsers} • Web: ${funnel.onlineWebVisitors}",
+                        users = onlineUsersList,
+                        emptyMessage = "No student active in the last 5 minutes yet.",
+                    ),
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_live_online_card"),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(SuccessEmerald),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Live Online Now: ${funnel.onlineUsers} Student(s)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "App: ${funnel.onlineAppUsers} • Website: ${funnel.onlineWebVisitors} • Tap to see who is online",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "View online students")
+                }
+
+                if (funnel.modelUsersSummary.isNotEmpty()) {
+                    Text(
+                        text = "AI Models Being Used (Tap any row for students)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    funnel.modelUsersSummary.take(6).forEach { mc ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val matching = allUsers.filter { u ->
+                                        val effectiveKey = u.activeAiModel.ifBlank { if (!u.isAnonymousVisitor) "auto" else "" }
+                                        effectiveKey == mc.modelKey
+                                    }
+                                    onOpenDrillDown(
+                                        AdminDrillDownTarget.UsersList(
+                                            title = "${mc.modelLabel} (${mc.totalUsers})",
+                                            subtitle = "Online now: ${mc.onlineCount} • Total users: ${mc.totalUsers}",
+                                            users = matching,
+                                        ),
+                                    )
+                                }
+                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                        ) {
+                            Text(
+                                text = mc.modelLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "Online ${mc.onlineCount} • Users ${mc.totalUsers}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (mc.onlineCount > 0) SuccessEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Inspect model users", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     item {
         val synced = rzp.synced
         Surface(
@@ -937,6 +1035,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
     val filtered = users.filter { u ->
         val matchesFilter = when (selectedFilter) {
             "ALL" -> true
+            "ONLINE" -> u.isOnline
             "VERIFIED_PAID" -> u.isVerifiedRazorpayPayment && (u.status == "TRIAL_ACTIVE" || u.status == "MONTHLY_ACTIVE")
             "MANUAL_GRANT" -> u.isManualGrant
             "HAS_PHONE" -> u.phone.isNotBlank()
@@ -951,6 +1050,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
             u.paymentId.lowercase().contains(q) ||
             u.verificationLabel.lowercase().contains(q) ||
             u.platform.lowercase().contains(q) ||
+            u.activeAiModel.lowercase().contains(q) ||
+            u.activeAiModelLabel.lowercase().contains(q) ||
             u.lastScreen.lowercase().contains(q) ||
             u.lastAction.lowercase().contains(q) ||
             u.unpaidReason.lowercase().contains(q)
@@ -1487,13 +1588,24 @@ private fun UserAdminCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        user.displayName.ifBlank { user.email },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (user.isOnline) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(SuccessEmerald),
+                            )
+                        }
+                        Text(
+                            user.displayName.ifBlank { user.email },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                     Text(
                         if (user.isAnonymousVisitor) "Not signed in yet • ${user.email.removePrefix("visitor:")}" else user.email,
                         style = MaterialTheme.typography.bodySmall,
@@ -1501,6 +1613,17 @@ private fun UserAdminCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (user.isOnline) {
+                    Surface(shape = RoundedCornerShape(50), color = SuccessEmerald.copy(alpha = 0.16f)) {
+                        Text(
+                            "ONLINE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = SuccessEmerald,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 Surface(shape = RoundedCornerShape(50), color = platformColor.copy(alpha = 0.14f)) {
                     Text(
@@ -1520,6 +1643,16 @@ private fun UserAdminCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
+            }
+
+            if (user.activeAiModelLabel.isNotBlank() || user.activeAiModel.isNotBlank()) {
+                val aiLabel = user.activeAiModelLabel.ifBlank { user.activeAiModel }
+                Text(
+                    text = "AI Model: $aiLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
             if (user.lastScreen.isNotBlank() || user.lastAction.isNotBlank()) {

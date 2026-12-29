@@ -1485,5 +1485,73 @@ test("Admin block, unblock, delete, ghost cleanup, and Website Contact Gate enfo
   assert.equal(sum.users.some((u) => u.email === "visitor:web_gate01"), true);
 });
 
+test("Admin tracks live online students, per-model usage, and official provider API key links", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary } = await import("./admin.js");
+  const { handleAiRouter } = await import("./ai-router.js");
+  const json = (payload, status = 200) => new Response(JSON.stringify(payload), { status });
+
+  const hb = await worker.fetch(
+    new Request("https://verify.example/telemetry/user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "live.student@example.com",
+        displayName: "Live Student",
+        appVersion: "1.7",
+        activeAiModel: "groq:openai/gpt-oss-120b",
+        activeAiModelLabel: "GPT-120B",
+      }),
+    }),
+    env
+  );
+  assert.equal(hb.status, 200);
+
+  const summary = await (await handleAdminSummary(env, json)).json();
+  assert.equal(summary.funnelStats.onlineUsers, 1);
+  assert.equal(summary.funnelStats.onlineAppUsers, 1);
+  const liveUser = summary.users.find((u) => u.email === "live.student@example.com");
+  assert.equal(liveUser.isOnline, true);
+  assert.equal(liveUser.activeAiModel, "groq:openai/gpt-oss-120b");
+  assert.equal(liveUser.activeAiModelLabel, "GPT-120B");
+  const modelEntry = summary.funnelStats.modelUsersSummary.find(
+    (m) => m.modelKey === "groq:openai/gpt-oss-120b"
+  );
+  assert.ok(modelEntry);
+  assert.equal(modelEntry.onlineCount, 1);
+  assert.equal(modelEntry.totalUsers, 1);
+
+  const aiStatus = await (
+    await handleAiRouter(
+      new Request("https://verify.example/admin/ai/status", { method: "GET" }),
+      env,
+      null,
+      "/admin/ai/status",
+      {
+        jsonResponse: json,
+        readBodyLimited: async (req) => req.text(),
+        verifyFirebaseAdmin: async () => ({ ok: true, email: "akashsisodiya982@gmail.com" }),
+        verifyFirebaseUser: async () => ({ ok: true, email: "live.student@example.com" }),
+        isUserBlocked: async () => ({ blocked: false }),
+        recordAdminAlert: async () => {},
+        autoResolveAdminAlerts: async () => 0,
+      }
+    )
+  ).json();
+  assert.equal(aiStatus.ok, true);
+  assert.ok(aiStatus.cloudflareSecretsUrl.includes("dash.cloudflare.com"));
+  assert.equal(aiStatus.liveUsersSummary.onlineUsersCount, 1);
+  const groqModel = aiStatus.modelQuotas.find((m) => m.key === "groq:openai/gpt-oss-120b");
+  assert.ok(groqModel);
+  assert.equal(groqModel.apiKeyUrl, "https://console.groq.com/keys");
+  assert.equal(groqModel.apiSecretName, "GROQ_API_KEY");
+  assert.equal(groqModel.onlineUsersCount, 1);
+  assert.equal(groqModel.activeUsersCount, 1);
+  const groqDiag = aiStatus.healthSummary.diagnoses.find((d) => d.target === "groq");
+  assert.equal(groqDiag.apiKeyUrl, "https://console.groq.com/keys");
+  assert.equal(aiStatus.elevenLabs.apiKeyUrl, "https://elevenlabs.io/app/settings/api-keys");
+});
+
+
 
 

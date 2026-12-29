@@ -179,12 +179,16 @@ object AdminMonitor {
                 val idToken = runCatching {
                     Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
                 }.getOrNull()
+                val activeModel = com.example.data.MultiAiRouterClient.selectedModelId.value
+                val activeModelLabel = com.example.data.MultiAiRouterClient.selectedModelShortLabel(activeModel)
                 val payload = JSONObject().apply {
                     put("email", cleanEmail)
                     put("displayName", displayName.take(80))
                     put("source", source)
                     put("appVersion", BuildConfig.VERSION_NAME)
                     put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
+                    put("activeAiModel", activeModel)
+                    put("activeAiModelLabel", activeModelLabel)
                     if (pendingVisitorId.isNotBlank()) put("linkedVisitorId", pendingVisitorId)
                 }
                 val (code, respBody) = httpRequest(
@@ -334,6 +338,8 @@ object AdminMonitor {
                 val idToken = runCatching {
                     Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
                 }.getOrNull()
+                val activeModel = com.example.data.MultiAiRouterClient.selectedModelId.value
+                val activeModelLabel = com.example.data.MultiAiRouterClient.selectedModelShortLabel(activeModel)
                 val payload = JSONObject().apply {
                     put("email", cleanEmail)
                     if (pendingLinkedVisitor.isNotBlank()) put("linkedVisitorId", pendingLinkedVisitor)
@@ -342,6 +348,8 @@ object AdminMonitor {
                     put("action", action.take(100))
                     put("source", source)
                     put("appVersion", BuildConfig.VERSION_NAME)
+                    put("activeAiModel", activeModel)
+                    put("activeAiModelLabel", activeModelLabel)
                     if (unpaidReason.isNotBlank()) put("unpaidReason", unpaidReason.take(80))
                     if (phone.isNotBlank()) put("phone", phone.take(15))
                     if (city.isNotBlank()) put("city", city.take(120))
@@ -365,6 +373,20 @@ object AdminMonitor {
                 }
             }.onFailure { Log.w(TAG, "Activity report skipped: ${it.message}") }
         }
+    }
+
+    fun reportLivePresence(
+        context: Context,
+        email: String,
+        screen: String,
+    ) {
+        reportActivity(
+            context = context,
+            email = email,
+            screen = screen,
+            action = "Active on $screen",
+            force = true,
+        )
     }
 
     fun reportIssue(
@@ -681,9 +703,14 @@ object AdminMonitor {
                     return@launch
                 }
                 val snap = parseAiSnapshot(JSONObject(body))
+                val prevDetail = _state.value.aiSnapshot?.lastTestDetail
                 _state.value = _state.value.copy(
                     isAiLoading = false,
-                    aiSnapshot = snap,
+                    aiSnapshot = if (silent && !prevDetail.isNullOrBlank()) {
+                        snap.copy(lastTestDetail = prevDetail)
+                    } else {
+                        snap
+                    },
                 )
             } catch (e: Exception) {
                 if (!silent) {
@@ -892,6 +919,8 @@ object AdminMonitor {
                             avgLatencyMs = o.optInt("avgLatencyMs", 0),
                             lastError = o.optString("lastError"),
                             statusLabel = o.optString("statusLabel"),
+                            apiKeyUrl = o.optString("apiKeyUrl"),
+                            apiSecretName = o.optString("apiSecretName"),
                         )
                     )
                 }
@@ -938,6 +967,10 @@ object AdminMonitor {
                             lastError = o.optString("lastError"),
                             bestFor = o.optString("bestFor"),
                             taskHint = o.optString("taskHint"),
+                            apiKeyUrl = o.optString("apiKeyUrl"),
+                            apiSecretName = o.optString("apiSecretName"),
+                            onlineUsersCount = o.optInt("onlineUsersCount", 0),
+                            activeUsersCount = o.optInt("activeUsersCount", 0),
                         )
                     )
                 }
@@ -1006,6 +1039,8 @@ object AdminMonitor {
                             status = o.optString("status", "NEEDS_KEY"),
                             detail = o.optString("detail"),
                             fix = o.optString("fix"),
+                            apiKeyUrl = o.optString("apiKeyUrl"),
+                            apiSecretName = o.optString("apiSecretName"),
                         )
                     )
                 }
@@ -1037,7 +1072,12 @@ object AdminMonitor {
             bestFor = elObj.optString("bestFor", "Studio Hindi Voice"),
             taskHint = elObj.optString("taskHint", "Strictly capped at 10,000 free chars/month; falls back to Android TTS."),
             whenPaidStarts = elObj.optString("whenPaidStarts", "Locked FREE: stops at 10,000 chars/month so ₹0 is ever billed."),
+            apiKeyUrl = elObj.optString("apiKeyUrl", "https://elevenlabs.io/app/settings/api-keys"),
+            apiSecretName = elObj.optString("apiSecretName", "ELEVENLABS_API_KEY"),
         )
+
+        val liveSummaryObj = json.optJSONObject("liveUsersSummary") ?: JSONObject()
+        val liveBreakdown = parseModelBreakdown(liveSummaryObj.optJSONArray("modelBreakdown"))
 
         return AiManagementSnapshot(
             freeOnlyLock = json.optBoolean("freeOnlyLock", true),
@@ -1078,7 +1118,30 @@ object AdminMonitor {
             openRouterModels = openRouterModels,
             paidUpgradeCatalog = catalog,
             activeCooldownCount = cdObj.length(),
+            cloudflareSecretsUrl = json.optString("cloudflareSecretsUrl", "https://dash.cloudflare.com/?to=/:account/workers-and-pages"),
+            onlineUsersCount = liveSummaryObj.optInt("onlineUsersCount", 0),
+            totalTrackedUsers = liveSummaryObj.optInt("totalTrackedUsers", 0),
+            modelBreakdown = liveBreakdown,
         )
+    }
+
+    private fun parseModelBreakdown(arr: org.json.JSONArray?): List<ModelUserCount> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val key = o.optString("modelKey")
+                if (key.isBlank()) continue
+                add(
+                    ModelUserCount(
+                        modelKey = key,
+                        modelLabel = o.optString("modelLabel", key),
+                        onlineCount = o.optInt("onlineCount", 0),
+                        totalUsers = o.optInt("totalUsers", 0),
+                    ),
+                )
+            }
+        }
     }
 
     fun clearMessage() {
@@ -1230,6 +1293,9 @@ object AdminMonitor {
                             pausedRemainingDays = o.optInt("pausedRemainingDays", 0),
                             blocked = o.optBoolean("blocked", false),
                             blockReason = o.optString("blockReason"),
+                            isOnline = o.optBoolean("isOnline", false),
+                            activeAiModel = o.optString("activeAiModel"),
+                            activeAiModelLabel = o.optString("activeAiModelLabel"),
                         )
                     )
                 }
@@ -1271,7 +1337,11 @@ object AdminMonitor {
                 pausedUsers = funnelObj.optInt("pausedUsers", statsObj.optInt("revokedCount", 0)),
                 blockedUsers = funnelObj.optInt("blockedUsers", 0),
                 ghostAppVisitors = funnelObj.optInt("ghostAppVisitors", 0),
+                onlineUsers = funnelObj.optInt("onlineUsers", 0),
+                onlineAppUsers = funnelObj.optInt("onlineAppUsers", 0),
+                onlineWebVisitors = funnelObj.optInt("onlineWebVisitors", 0),
                 contactsCollected = funnelObj.optInt("contactsCollected", 0),
+                modelUsersSummary = parseModelBreakdown(funnelObj.optJSONArray("modelUsersSummary")),
                 topUnpaidReasons = topReasonsMap,
             ),
             trafficSources = sourcesMap,

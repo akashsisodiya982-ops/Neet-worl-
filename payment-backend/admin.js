@@ -22,6 +22,7 @@ const MAX_VISITORS_LISTED = 80;
 const TRIAL_DURATION_MS = 10 * 24 * 60 * 60 * 1000;
 const MONTHLY_DURATION_MS = 31 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ONLINE_WINDOW_MS = 5 * 60 * 1000; // 5-minute live online indicator window
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PAYMENT_ID_RE = /^pay_[A-Za-z0-9]{6,32}$/;
 const VISITOR_ID_RE = /^[A-Za-z0-9_-]{6,48}$/;
@@ -173,6 +174,8 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
   const displayName = cleanString(body?.displayName, 80);
   const appVersion = cleanString(body?.appVersion, 24);
   const deviceModel = cleanString(body?.deviceModel, 60);
+  const activeAiModel = cleanString(body?.activeAiModel, 100);
+  const activeAiModelLabel = cleanString(body?.activeAiModelLabel, 60);
   const rawLinkedVisitor = typeof body?.linkedVisitorId === "string" ? body.linkedVisitorId.trim() : "";
   const linkedVisitorId = VISITOR_ID_RE.test(rawLinkedVisitor) ? rawLinkedVisitor : "";
   const now = Date.now();
@@ -209,6 +212,8 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
     source: finalSource,
     appVersion: appVersion || existing?.appVersion || "",
     deviceModel: deviceModel || existing?.deviceModel || "",
+    activeAiModel: activeAiModel || existing?.activeAiModel || "",
+    activeAiModelLabel: activeAiModelLabel || existing?.activeAiModelLabel || "",
     phone: finalPhone,
     phoneCapturedAtMs: Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
     city: existing?.city || mergedVisitor?.city || "",
@@ -303,6 +308,8 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const rawSource = String(body?.source || "").trim().toLowerCase();
   const source = VALID_SOURCES.has(rawSource) ? rawSource : platform === "WEB" ? "website" : "";
   const appVersion = cleanString(body?.appVersion, 24);
+  const activeAiModel = cleanString(body?.activeAiModel, 100);
+  const activeAiModelLabel = cleanString(body?.activeAiModelLabel, 60);
   const now = Date.now();
 
   if (screen === "Website Contact Gate") {
@@ -379,6 +386,8 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     lastPlatform: platform,
     lastScreen: screen || existing?.lastScreen || mergedVisitor?.lastScreen || "",
     lastAction: action || existing?.lastAction || mergedVisitor?.lastAction || "",
+    activeAiModel: activeAiModel || existing?.activeAiModel || mergedVisitor?.activeAiModel || "",
+    activeAiModelLabel: activeAiModelLabel || existing?.activeAiModelLabel || mergedVisitor?.activeAiModelLabel || "",
     unpaidFeedback: unpaidReason || existing?.unpaidFeedback || mergedVisitor?.unpaidFeedback || "",
     phone: finalPhone,
     phoneCapturedAtMs: finalPhone && normalizedPhone
@@ -660,6 +669,9 @@ async function handleAdminSummary(env, jsonResponse) {
       pausedPrevPlan: "",
       blocked: false,
       blockReason: "",
+      activeAiModel: d.activeAiModel || "",
+      activeAiModelLabel: d.activeAiModelLabel || "",
+      isOnline: false,
     });
   }
 
@@ -715,6 +727,9 @@ async function handleAdminSummary(env, jsonResponse) {
       pausedPrevPlan: "",
       blocked: false,
       blockReason: "",
+      activeAiModel: "",
+      activeAiModelLabel: "",
+      isOnline: false,
     };
 
     const updatedAtMs = Number(sub.updatedAtMs || 0);
@@ -861,6 +876,9 @@ async function handleAdminSummary(env, jsonResponse) {
       pausedPrevPlan: "",
       blocked: false,
       blockReason: "",
+      isOnline: false,
+      activeAiModel: d.activeAiModel || "",
+      activeAiModelLabel: d.activeAiModelLabel || "",
     });
   }
 
@@ -894,6 +912,10 @@ async function handleAdminSummary(env, jsonResponse) {
 
   let blockedUsersCount = 0;
   let ghostAppVisitorCount = 0;
+  let onlineUsersCount = 0;
+  let onlineAppUsersCount = 0;
+  let onlineWebVisitorsCount = 0;
+  const modelUsageMap = new Map();
 
   for (const u of allUsers) {
     const emailBlock = !u.isAnonymousVisitor ? blockedMap.get(`blocked:email:${u.email}`) : null;
@@ -905,6 +927,32 @@ async function handleAdminSummary(env, jsonResponse) {
     u.blockReason = activeBlock?.reason || "";
     if (u.blocked) blockedUsersCount++;
     if (u.isAnonymousVisitor && u.platform === "APP") ghostAppVisitorCount++;
+
+    u.isOnline = !u.blocked && u.lastSeenMs > 0 && now - u.lastSeenMs <= ONLINE_WINDOW_MS;
+    if (u.isOnline) {
+      onlineUsersCount++;
+      if (u.platform === "WEB") onlineWebVisitorsCount++;
+      else onlineAppUsersCount++;
+    }
+
+    const modelKey = u.activeAiModel || (!u.isAnonymousVisitor ? "auto" : "");
+    const modelLabel =
+      u.activeAiModelLabel ||
+      (modelKey === "auto" ? "Auto Free AI" : modelKey.includes(":") ? modelKey.split(":").slice(1).join(":") : modelKey);
+    if (modelKey) {
+      const mEntry = modelUsageMap.get(modelKey) || {
+        modelKey,
+        modelLabel: modelLabel || modelKey,
+        onlineCount: 0,
+        totalUsers: 0,
+      };
+      mEntry.totalUsers += 1;
+      if (u.isOnline) mEntry.onlineCount += 1;
+      if (modelLabel && (!mEntry.modelLabel || mEntry.modelLabel === modelKey)) {
+        mEntry.modelLabel = modelLabel;
+      }
+      modelUsageMap.set(modelKey, mEntry);
+    }
 
     u.unpaidReason = u.blocked
       ? `Blocked by Admin${u.blockReason ? `: ${u.blockReason}` : ""}`
@@ -945,6 +993,10 @@ async function handleAdminSummary(env, jsonResponse) {
     const src = VALID_SOURCES.has(u.source) ? u.source : "unknown";
     trafficSources[src] = (trafficSources[src] || 0) + 1;
   }
+
+  const modelUsersSummary = Array.from(modelUsageMap.values())
+    .sort((a, b) => b.onlineCount - a.onlineCount || b.totalUsers - a.totalUsers)
+    .slice(0, 12);
 
   const topUnpaidReasons = Object.fromEntries(
     Object.entries(reasonCounts)
@@ -1014,7 +1066,11 @@ async function handleAdminSummary(env, jsonResponse) {
         pausedUsers: revokedCount,
         blockedUsers: blockedUsersCount,
         ghostAppVisitors: ghostAppVisitorCount,
+        onlineUsers: onlineUsersCount,
+        onlineAppUsers: onlineAppUsersCount,
+        onlineWebVisitors: onlineWebVisitorsCount,
         contactsCollected,
+        modelUsersSummary,
         topUnpaidReasons,
       },
       trafficSources,
@@ -1053,6 +1109,9 @@ async function handleAdminSummary(env, jsonResponse) {
         pausedRemainingDays: u.pausedRemainingDays,
         blocked: Boolean(u.blocked),
         blockReason: u.blockReason || "",
+        isOnline: Boolean(u.isOnline),
+        activeAiModel: u.activeAiModel || "",
+        activeAiModelLabel: u.activeAiModelLabel || "",
       })),
     },
     200

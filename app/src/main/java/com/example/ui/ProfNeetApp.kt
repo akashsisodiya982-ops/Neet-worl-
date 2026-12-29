@@ -346,8 +346,8 @@ fun ProfNeetApp() {
         }
     }
 
-    // Periodic expiry check (60s) + automatic Admin alert check (every 5 min) so no manual daily check needed
-    LaunchedEffect(billingManager, isAdminCandidate) {
+    // Periodic expiry check (60s) + live student presence ping (2 min) + automatic Admin refresh (5 min)
+    LaunchedEffect(billingManager, isAdminCandidate, googleAuthState.isAuthenticated, googleAuthState.email, selectedTab) {
         var tick = 0
         while (true) {
             delay(60_000L)
@@ -355,6 +355,19 @@ fun ProfNeetApp() {
             tick++
             if (isAdminCandidate && tick % 5 == 0) {
                 AdminMonitor.refreshAdminSummary(silent = true)
+            } else if (!isAdminCandidate && googleAuthState.isAuthenticated && googleAuthState.email.isNotBlank() && tick % 2 == 0) {
+                val screenName = when (selectedTab) {
+                    MainTab.STUDY -> "Study Home"
+                    MainTab.BOOKS -> "NCERT Books"
+                    MainTab.MENTOR -> "AI Mentor"
+                    MainTab.DRILL -> "MCQ Drill"
+                    MainTab.NOTEBOOK -> "Notes"
+                }
+                AdminMonitor.reportLivePresence(
+                    context = context,
+                    email = googleAuthState.email,
+                    screen = screenName,
+                )
             }
         }
     }

@@ -113,6 +113,16 @@ object MultiAiRouterClient {
             .edit()
             .putString(KEY_SELECTED_MODEL, clean)
             .apply()
+        val email = runCatching { Firebase.auth.currentUser?.email.orEmpty() }.getOrDefault("")
+        if (email.isNotBlank() && !AdminMonitor.isAdminEmail(email)) {
+            AdminMonitor.reportActivity(
+                context = context,
+                email = email,
+                screen = "AI Model Selector",
+                action = "Switched AI model to ${selectedModelShortLabel(clean)}",
+                force = true,
+            )
+        }
     }
 
     fun selectedModelShortLabel(modelId: String = _selectedModelId.value): String {

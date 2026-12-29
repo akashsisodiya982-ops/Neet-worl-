@@ -80,6 +80,16 @@ data class AdminUserEntry(
     val pausedRemainingDays: Int = 0,
     val blocked: Boolean = false,
     val blockReason: String = "",
+    val isOnline: Boolean = false,
+    val activeAiModel: String = "",
+    val activeAiModelLabel: String = "",
+)
+
+data class ModelUserCount(
+    val modelKey: String,
+    val modelLabel: String,
+    val onlineCount: Int,
+    val totalUsers: Int,
 )
 
 data class UnpaidFunnelStats(
@@ -91,7 +101,11 @@ data class UnpaidFunnelStats(
     val pausedUsers: Int = 0,
     val blockedUsers: Int = 0,
     val ghostAppVisitors: Int = 0,
+    val onlineUsers: Int = 0,
+    val onlineAppUsers: Int = 0,
+    val onlineWebVisitors: Int = 0,
     val contactsCollected: Int = 0,
+    val modelUsersSummary: List<ModelUserCount> = emptyList(),
     val topUnpaidReasons: Map<String, Int> = emptyMap(),
 )
 
@@ -146,6 +160,8 @@ data class AiProviderStatus(
     val avgLatencyMs: Int,
     val lastError: String,
     val statusLabel: String,
+    val apiKeyUrl: String = "",
+    val apiSecretName: String = "",
 )
 
 data class AiRouterConfig(
@@ -190,6 +206,10 @@ data class AiModelQuotaStatus(
     val lastError: String = "",
     val bestFor: String = "",
     val taskHint: String = "",
+    val apiKeyUrl: String = "",
+    val apiSecretName: String = "",
+    val onlineUsersCount: Int = 0,
+    val activeUsersCount: Int = 0,
 )
 
 data class AiHealthDiagnosis(
@@ -198,6 +218,8 @@ data class AiHealthDiagnosis(
     val status: String, // HEALTHY, NEEDS_KEY, PAUSED, COOLDOWN, LIMIT_HIT, ERROR
     val detail: String,
     val fix: String = "",
+    val apiKeyUrl: String = "",
+    val apiSecretName: String = "",
 )
 
 data class AiOverallHealth(
@@ -225,6 +247,8 @@ data class ElevenLabsStatus(
     val bestFor: String = "Studio Hindi Voice",
     val taskHint: String = "Strictly capped at 10,000 free chars/month; auto-falls back to Android TTS.",
     val whenPaidStarts: String = "Locked FREE: stops at 10,000 chars/month so ₹0 is ever billed.",
+    val apiKeyUrl: String = "https://elevenlabs.io/app/settings/api-keys",
+    val apiSecretName: String = "ELEVENLABS_API_KEY",
 )
 
 data class StudentAiModelOption(
@@ -291,6 +315,10 @@ data class AiManagementSnapshot(
     val openRouterModels: List<String> = emptyList(),
     val paidUpgradeCatalog: List<PaidUpgradeItem> = emptyList(),
     val activeCooldownCount: Int = 0,
+    val cloudflareSecretsUrl: String = "https://dash.cloudflare.com/?to=/:account/workers-and-pages",
+    val onlineUsersCount: Int = 0,
+    val totalTrackedUsers: Int = 0,
+    val modelBreakdown: List<ModelUserCount> = emptyList(),
     val lastTestDetail: String? = null,
 )
 

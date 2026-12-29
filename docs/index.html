@@ -1120,6 +1120,16 @@
         if (localStorage.getItem("prof_neet_contact_required_v3") === "1") {
           trackEvent("Website Home", "Opened website");
         }
+        setInterval(function () {
+          try {
+            if (
+              document.visibilityState === "visible" &&
+              localStorage.getItem("prof_neet_contact_required_v3") === "1"
+            ) {
+              trackEvent("Website Active", "Online on website");
+            }
+          } catch (e) {}
+        }, 120000);
       } catch (e) {}
 
       var dlBtn = document.getElementById("heroDownloadBtn");

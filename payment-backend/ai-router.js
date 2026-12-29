@@ -100,6 +100,56 @@ export function defaultAppConfig() {
   };
 }
 
+export const CLOUDFLARE_WORKERS_SECRETS_URL =
+  "https://dash.cloudflare.com/?to=/:account/workers-and-pages";
+
+export const PROVIDER_API_KEY_META = {
+  gemini_firebase: {
+    secret: "Firebase App Check",
+    apiKeyUrl: "https://console.firebase.google.com/project/gen-lang-client-0843910767/genai",
+  },
+  groq: {
+    secret: "GROQ_API_KEY",
+    apiKeyUrl: "https://console.groq.com/keys",
+  },
+  openrouter: {
+    secret: "OPENROUTER_API_KEY",
+    apiKeyUrl: "https://openrouter.ai/settings/keys",
+  },
+  gemini: {
+    secret: "GEMINI_API_KEY",
+    apiKeyUrl: "https://aistudio.google.com/apikey",
+  },
+  cerebras: {
+    secret: "CEREBRAS_API_KEY",
+    apiKeyUrl: "https://cloud.cerebras.ai/",
+  },
+  github: {
+    secret: "GITHUB_MODELS_TOKEN",
+    apiKeyUrl: "https://github.com/settings/tokens",
+  },
+  mistral: {
+    secret: "MISTRAL_API_KEY",
+    apiKeyUrl: "https://console.mistral.ai/api-keys",
+  },
+  nvidia: {
+    secret: "NVIDIA_API_KEY",
+    apiKeyUrl: "https://build.nvidia.com/explore/discover",
+  },
+  cohere: {
+    secret: "COHERE_API_KEY",
+    apiKeyUrl: "https://dashboard.cohere.com/api-keys",
+  },
+  elevenlabs: {
+    secret: "ELEVENLABS_API_KEY",
+    apiKeyUrl: "https://elevenlabs.io/app/settings/api-keys",
+  },
+  workers_ai: {
+    secret: "Cloudflare env.AI",
+    apiKeyUrl: "https://dash.cloudflare.com/?to=/:account/workers-and-pages",
+  },
+};
+
 export const MODEL_QUOTA_SPECS = {
   "groq:openai/gpt-oss-120b": {
     provider: "groq",
@@ -694,7 +744,10 @@ function selectModelChain(taskType, config, hasImage) {
       chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "general" });
     }
     if (config.openRouterEnabled) {
-      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+      const orPrimary = safeOpenRouterModel(config.openRouterTextModel);
+      chain.push({ provider: "openrouter", model: orPrimary, capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "google/gemma-3-27b-it:free", capability: "auto_free" });
     }
   } else if (taskType === "PHYSICS_NUMERICAL") {
     if (config.groqEnabled) {
@@ -702,7 +755,10 @@ function selectModelChain(taskType, config, hasImage) {
       chain.push({ provider: "groq", model: config.groqGeneralModel, capability: "general" });
     }
     if (config.openRouterEnabled) {
-      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+      const orPrimary = safeOpenRouterModel(config.openRouterTextModel);
+      chain.push({ provider: "openrouter", model: orPrimary, capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "google/gemma-3-27b-it:free", capability: "auto_free" });
     }
   } else if (taskType === "CHEMISTRY_REACTION" || taskType === "BIOLOGY_NCERT") {
     if (config.groqEnabled) {
@@ -710,7 +766,10 @@ function selectModelChain(taskType, config, hasImage) {
       chain.push({ provider: "groq", model: config.groqReasoningModel, capability: "reasoning" });
     }
     if (config.openRouterEnabled) {
-      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+      const orPrimary = safeOpenRouterModel(config.openRouterTextModel);
+      chain.push({ provider: "openrouter", model: orPrimary, capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "google/gemma-3-27b-it:free", capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", capability: "auto_free" });
     }
   } else if (taskType === "VIRTUAL_LAB") {
     chain.push({ provider: "gemini", model: "gemini-2.5-flash", capability: "lab" });
@@ -719,7 +778,10 @@ function selectModelChain(taskType, config, hasImage) {
       chain.push({ provider: "groq", model: "llama-3.3-70b-versatile", capability: "general" });
     }
     if (config.openRouterEnabled) {
-      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+      const orPrimary = safeOpenRouterModel(config.openRouterTextModel);
+      chain.push({ provider: "openrouter", model: orPrimary, capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "google/gemma-3-27b-it:free", capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", capability: "auto_free" });
     }
     chain.push({ provider: "github", model: "gpt-4o-mini", capability: "trial" });
     chain.push({ provider: "mistral", model: "mistral-small-latest", capability: "trial" });
@@ -736,7 +798,10 @@ function selectModelChain(taskType, config, hasImage) {
     chain.push({ provider: "nvidia", model: "meta/llama-3.1-70b-instruct", capability: "trial" });
     chain.push({ provider: "cohere", model: "command-a-03-2025", capability: "trial" });
     if (config.openRouterEnabled) {
-      chain.push({ provider: "openrouter", model: safeOpenRouterModel(config.openRouterTextModel), capability: "auto_free" });
+      const orPrimary = safeOpenRouterModel(config.openRouterTextModel);
+      chain.push({ provider: "openrouter", model: orPrimary, capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", capability: "auto_free" });
+      chain.push({ provider: "openrouter", model: "google/gemma-3-27b-it:free", capability: "auto_free" });
     }
   }
 
@@ -1134,6 +1199,13 @@ async function handleRouteRequest(
       : Promise.resolve(),
   ]);
 
+  if (effectiveEmail && env?.SUBSCRIPTIONS) {
+    scheduleSave(
+      ctx,
+      recordUserActiveAiModel(env.SUBSCRIPTIONS, effectiveEmail, `${winner.provider}:${winner.model}`, winner.model, now)
+    );
+  }
+
   if (typeof autoResolveAdminAlerts === "function") {
     scheduleSave(
       ctx,
@@ -1244,11 +1316,12 @@ async function invokeFreeProvider({
     const latencyMs = Date.now() - start;
 
     if (!res.ok) {
-      const errText = (await res.text()).slice(0, 260);
+      const rawErrText = await res.text();
+      const formattedErr = formatProviderHttpError(res.status, rawErrText);
       const retryAfterSec = Number(res.headers.get("Retry-After") || 0);
       let cooldownMs = 0;
       if (res.status === 429) {
-        const isDaily = /day|daily|rpd|quota|tpd/i.test(errText);
+        const isDaily = /day|daily|rpd|quota|tpd/i.test(rawErrText);
         cooldownMs = retryAfterSec > 0
           ? Math.min(retryAfterSec * 1000, 6 * 60 * 60 * 1000)
           : isDaily
@@ -1259,7 +1332,7 @@ async function invokeFreeProvider({
       } else if (res.status >= 500) {
         cooldownMs = 5 * 60 * 1000;
       }
-      return { ok: false, status: res.status, error: `HTTP ${res.status}: ${errText}`, latencyMs, cooldownMs };
+      return { ok: false, status: res.status, error: formattedErr, latencyMs, cooldownMs };
     }
 
     const data = await res.json();
@@ -1634,6 +1707,8 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
       status: "HEALTHY",
       detail: "Primary on-app free tier active via App Check.",
       fix: "",
+      apiKeyUrl: PROVIDER_API_KEY_META.gemini_firebase.apiKeyUrl,
+      apiSecretName: PROVIDER_API_KEY_META.gemini_firebase.secret,
     },
   ];
 
@@ -1657,6 +1732,7 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
     const anyLimitHit = pModels.some((m) => m.percentUsed >= 100);
     const anyErr = pModels.find((m) => m.lastError);
     const anyEnabled = pModels.some((m) => m.enabled);
+    const meta = PROVIDER_API_KEY_META[p.id] || {};
 
     if (!hasKey) {
       diagnoses.push({
@@ -1664,7 +1740,9 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
         displayName: p.name,
         status: "NEEDS_KEY",
         detail: `Secret ${p.secret} not configured in Cloudflare Workers.`,
-        fix: `Add ${p.secret} in Cloudflare Worker Secrets (optional free backup).`,
+        fix: `Tap 'Get Key' -> generate key -> add ${p.secret} in Cloudflare Worker Secrets.`,
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
       });
     } else if (!masterEnabled || !anyEnabled) {
       diagnoses.push({
@@ -1673,6 +1751,8 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
         status: "PAUSED",
         detail: "Manually turned OFF in Admin AI Center.",
         fix: "Toggle ON when you want students to use it again.",
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
       });
     } else if (anyLimitHit) {
       diagnoses.push({
@@ -1681,22 +1761,34 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
         status: "LIMIT_HIT",
         detail: "One or more models reached daily free limit.",
         fix: "Wait for UTC daily reset or switch primary model.",
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
       });
     } else if (anyCooldown) {
       diagnoses.push({
         target: p.id,
         displayName: p.name,
         status: "COOLDOWN",
-        detail: anyErr ? `Rate-limited: ${anyErr.lastError.slice(0, 90)}` : "Temporary cooldown after 429/error.",
+        detail: anyErr ? `Rate-limited: ${cleanStoredErrorMessage(anyErr.lastError).slice(0, 140)}` : "Temporary cooldown after 429/error.",
         fix: "Tap 'Check All AI' after reset to verify & auto-clear alert.",
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
       });
     } else if (anyErr && anyErr.lastError) {
+      const cleanErr = cleanStoredErrorMessage(anyErr.lastError);
+      const isOrPolicyOr404 =
+        p.id === "openrouter" &&
+        (/404|data policy|privacy|no endpoints|provider returned/i.test(cleanErr));
       diagnoses.push({
         target: p.id,
         displayName: p.name,
         status: "ERROR",
-        detail: anyErr.lastError.slice(0, 120),
-        fix: "Tap 'Check All AI' or check API key validity in Cloudflare.",
+        detail: cleanErr.slice(0, 220),
+        fix: isOrPolicyOr404
+          ? "OpenRouter.ai → Settings → Privacy me 'Enable free endpoints' ON karein, ya niche Model list se google/gemma-3-27b-it:free / llama-3.3-70b-instruct:free ON karke 'Test' dabaye."
+          : "Tap 'Check All AI' or verify API key validity in Cloudflare.",
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
       });
     } else {
       const totalLeft = pModels.reduce((sum, m) => sum + Number(m.remainingToday || 0), 0);
@@ -1706,6 +1798,8 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
         status: "HEALTHY",
         detail: `Active & ready • ${totalLeft} free req left today across ${pModels.length} model(s).`,
         fix: "",
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
       });
     }
   }
@@ -1722,7 +1816,9 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
       ? elStatus.levelStatus === "EXHAUSTED"
         ? "Monthly free cap hit — waits until next month (₹0 safe)."
         : ""
-      : "Add ELEVENLABS_API_KEY in Cloudflare Worker Secrets for studio voice.",
+      : "Tap 'Get Key' -> copy ElevenLabs key -> add ELEVENLABS_API_KEY in Cloudflare Worker Secrets.",
+    apiKeyUrl: PROVIDER_API_KEY_META.elevenlabs.apiKeyUrl,
+    apiSecretName: PROVIDER_API_KEY_META.elevenlabs.secret,
   });
 
   const workingCount = diagnoses.filter((d) => d.status === "HEALTHY").length;
@@ -1747,11 +1843,12 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
 }
 
 async function handleAdminAiStatus(env, jsonResponse) {
-  const [config, stats, cooldowns, elQuota] = await Promise.all([
+  const [config, stats, cooldowns, elQuota, liveUsers] = await Promise.all([
     loadConfig(env.SUBSCRIPTIONS),
     loadStats(env.SUBSCRIPTIONS),
     loadCooldowns(env.SUBSCRIPTIONS),
     loadElevenLabsQuota(env.SUBSCRIPTIONS),
+    loadLiveModelUsersSummary(env.SUBSCRIPTIONS),
   ]);
   const now = Date.now();
   const activeCooldowns = {};
@@ -1764,7 +1861,11 @@ async function handleAdminAiStatus(env, jsonResponse) {
   const groqHasKey = Boolean(env && env.GROQ_API_KEY);
   const openRouterHasKey = Boolean(env && env.OPENROUTER_API_KEY);
   const workersAiBound = Boolean(env && env.AI);
-  const elevenLabs = buildElevenLabsStatus(env, config, elQuota);
+  const elevenLabs = {
+    ...buildElevenLabsStatus(env, config, elQuota),
+    apiKeyUrl: PROVIDER_API_KEY_META.elevenlabs.apiKeyUrl,
+    apiSecretName: PROVIDER_API_KEY_META.elevenlabs.secret,
+  };
 
   const providers = [
     {
@@ -1781,19 +1882,33 @@ async function handleAdminAiStatus(env, jsonResponse) {
       avgLatencyMs: 0,
       lastError: "",
       statusLabel: "ACTIVE (PRIMARY)",
+      apiKeyUrl: PROVIDER_API_KEY_META.gemini_firebase.apiKeyUrl,
+      apiSecretName: PROVIDER_API_KEY_META.gemini_firebase.secret,
     },
-    buildProviderSummary("groq", "Groq API (Free LPU)", groqHasKey, config.groqEnabled,
-      `${config.groqFastModel} / ${config.groqReasoningModel}`,
-      "~10 RPM • ~100 RPD/model • ~8K TPM (free tier)",
-      stats.providers.groq, activeCooldowns),
-    buildProviderSummary("openrouter", "OpenRouter API (:free Lock)", openRouterHasKey, config.openRouterEnabled,
-      `${config.openRouterTextModel} | Vision: ${config.openRouterVisionModel}`,
-      "20 RPM • 50 RPD free (1,000 RPD after $10 top-up)",
-      stats.providers.openrouter, activeCooldowns),
-    buildProviderSummary("workers_ai", "Cloudflare Workers AI (Optional)", workersAiBound, false,
-      "Catalog / Free 10K neurons/day",
-      "Optional extra free slot via env.AI binding",
-      stats.providers.workers_ai, activeCooldowns),
+    {
+      ...buildProviderSummary("groq", "Groq API (Free LPU)", groqHasKey, config.groqEnabled,
+        `${config.groqFastModel} / ${config.groqReasoningModel}`,
+        "~10 RPM • ~100 RPD/model • ~8K TPM (free tier)",
+        stats.providers.groq, activeCooldowns),
+      apiKeyUrl: PROVIDER_API_KEY_META.groq.apiKeyUrl,
+      apiSecretName: PROVIDER_API_KEY_META.groq.secret,
+    },
+    {
+      ...buildProviderSummary("openrouter", "OpenRouter API (:free Lock)", openRouterHasKey, config.openRouterEnabled,
+        `${config.openRouterTextModel} | Vision: ${config.openRouterVisionModel}`,
+        "20 RPM • 50 RPD free (1,000 RPD after $10 top-up)",
+        stats.providers.openrouter, activeCooldowns),
+      apiKeyUrl: PROVIDER_API_KEY_META.openrouter.apiKeyUrl,
+      apiSecretName: PROVIDER_API_KEY_META.openrouter.secret,
+    },
+    {
+      ...buildProviderSummary("workers_ai", "Cloudflare Workers AI (Optional)", workersAiBound, false,
+        "Catalog / Free 10K neurons/day",
+        "Optional extra free slot via env.AI binding",
+        stats.providers.workers_ai, activeCooldowns),
+      apiKeyUrl: PROVIDER_API_KEY_META.workers_ai.apiKeyUrl,
+      apiSecretName: PROVIDER_API_KEY_META.workers_ai.secret,
+    },
   ];
 
   const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
@@ -1830,6 +1945,8 @@ async function handleAdminAiStatus(env, jsonResponse) {
     else if (percentUsed >= alertThreshold) levelStatus = "NEAR_LIMIT";
 
     const hint = taskSuggestionForSpec(key, spec);
+    const keyMeta = PROVIDER_API_KEY_META[spec.provider] || {};
+    const liveModelCounts = liveUsers.perModelMap.get(key) || { onlineCount: 0, totalUsers: 0 };
 
     return {
       key,
@@ -1855,6 +1972,11 @@ async function handleAdminAiStatus(env, jsonResponse) {
       cooldownUntilMs: Number(activeCooldowns[key] || 0),
       levelStatus,
       lastError: String(rawStat.lastError || ""),
+      apiKeyUrl: keyMeta.apiKeyUrl || "",
+      apiSecretName: keyMeta.secret || "",
+      cloudflareSecretsUrl: CLOUDFLARE_WORKERS_SECRETS_URL,
+      onlineUsersCount: liveModelCounts.onlineCount,
+      activeUsersCount: liveModelCounts.totalUsers,
     };
   });
 
@@ -1892,6 +2014,12 @@ async function handleAdminAiStatus(env, jsonResponse) {
       estimatedCostInr: 0,
       monthlyBudgetLimitInr: Number(config.monthlyBudgetLimitInr || 0),
       budgetAlertPercent: alertThreshold,
+      cloudflareSecretsUrl: CLOUDFLARE_WORKERS_SECRETS_URL,
+      liveUsersSummary: {
+        onlineUsersCount: liveUsers.onlineUsersCount,
+        totalTrackedUsers: liveUsers.totalTrackedUsers,
+        modelBreakdown: liveUsers.modelBreakdown,
+      },
       config,
       stats: {
         totalRequests: stats.totalRequests,
@@ -2073,24 +2201,53 @@ async function handleAdminAiTest(request, env, ctx, jsonResponse, readBodyLimite
       results[pt.id] = { ok: false, status: "NEEDS_KEY", detail: `${pt.secret} not set in Cloudflare Worker Secrets.` };
       continue;
     }
-    const r = await invokeFreeProvider({
-      candidate: { provider: pt.id, model: pt.model, capability: "fast" },
-      env,
-      prompt: "Reply with exact word: OK",
-      systemPrompt: "Ping test. Respond with OK only.",
-      language: "ENGLISH",
-      imageBase64: "",
-      requireJson: false,
-      maxTokensOverride: 16,
-    });
+
+    const modelsToTry = [pt.model];
+    if (pt.id === "openrouter") {
+      for (const fb of ["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "openrouter/free"]) {
+        if (!modelsToTry.includes(fb)) modelsToTry.push(fb);
+      }
+    }
+
+    let finalResult = null;
+    let workingModel = "";
+    let primaryErr = "";
+
+    for (const candidateModel of modelsToTry) {
+      const r = await invokeFreeProvider({
+        candidate: { provider: pt.id, model: candidateModel, capability: "fast" },
+        env,
+        prompt: "Reply with exact word: OK",
+        systemPrompt: "Ping test. Respond with OK only.",
+        language: "ENGLISH",
+        imageBase64: "",
+        requireJson: false,
+        maxTokensOverride: 16,
+      });
+      finalResult = r;
+      if (r.ok) {
+        workingModel = candidateModel;
+        break;
+      }
+      if (!primaryErr) primaryErr = r.error;
+    }
+
+    const passed = Boolean(finalResult && finalResult.ok);
+    const detailMsg = passed
+      ? workingModel === pt.model
+        ? `OK (${workingModel}, ${finalResult.latencyMs}ms)`
+        : `OK via backup ${workingModel} (${finalResult.latencyMs}ms) — primary ${pt.model} returned: ${primaryErr}`
+      : (primaryErr || finalResult?.error || "Provider test failed");
+
     results[pt.id] = {
-      ok: r.ok,
-      status: r.ok ? "HEALTHY" : "ERROR",
-      latencyMs: r.latencyMs,
-      detail: r.ok ? `OK (${pt.model}, ${r.latencyMs}ms)` : r.error,
+      ok: passed,
+      status: passed ? "HEALTHY" : "ERROR",
+      latencyMs: finalResult?.latencyMs || 0,
+      detail: detailMsg,
     };
-    if (r.ok) {
-      resolvedTerms.push(pt.id, `${pt.id}:${pt.model}`);
+
+    if (passed) {
+      resolvedTerms.push(pt.id, `${pt.id}:${pt.model}`, `${pt.id}:${workingModel}`);
       for (const cdKey of Object.keys(cooldowns)) {
         if (cdKey.startsWith(`${pt.id}:`)) {
           delete cooldowns[cdKey];
@@ -2107,6 +2264,17 @@ async function handleAdminAiTest(request, env, ctx, jsonResponse, readBodyLimite
           stateDirty = true;
         }
       }
+    } else {
+      stats.providers[pt.id] = {
+        ...(stats.providers[pt.id] || {}),
+        lastError: detailMsg.slice(0, 220),
+      };
+      const mKey = `${pt.id}:${pt.model}`;
+      stats.models[mKey] = {
+        ...(stats.models[mKey] || {}),
+        lastError: detailMsg.slice(0, 220),
+      };
+      stateDirty = true;
     }
   }
 
@@ -2226,6 +2394,120 @@ async function loadStats(kv) {
 async function loadCooldowns(kv) {
   const stored = await kv.get(AI_COOLDOWN_KEY, "json");
   return stored && typeof stored === "object" ? stored : {};
+}
+
+async function recordUserActiveAiModel(kv, email, modelKey, modelLabel, nowMs) {
+  if (!kv || !email) return;
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes("@") || cleanEmail === "akashsisodiya982@gmail.com") return;
+  try {
+    const key = `user:${cleanEmail}`;
+    const existing = (await kv.get(key, "json")) || {};
+    await kv.put(
+      key,
+      JSON.stringify({
+        ...existing,
+        email: cleanEmail,
+        activeAiModel: String(modelKey || "").slice(0, 100),
+        activeAiModelLabel: String(modelLabel || "").slice(0, 60),
+        lastSeenMs: Math.max(Number(existing.lastSeenMs || 0), nowMs),
+      }),
+      { expirationTtl: 60 * 60 * 24 * 400 }
+    );
+  } catch {
+    // non-fatal telemetry update
+  }
+}
+
+async function loadLiveModelUsersSummary(kv) {
+  const empty = { onlineUsersCount: 0, totalTrackedUsers: 0, modelBreakdown: [], perModelMap: new Map() };
+  if (!kv || typeof kv.list !== "function") return empty;
+  try {
+    const listed = await kv.list({ prefix: "user:", limit: 250 });
+    const keys = Array.isArray(listed?.keys) ? listed.keys : [];
+    const now = Date.now();
+    const ONLINE_MS = 5 * 60 * 1000;
+    const perModelMap = new Map();
+    let onlineUsersCount = 0;
+    let totalTrackedUsers = 0;
+    const records = await Promise.all(
+      keys.map(async (k) => {
+        if (k.name === "user:akashsisodiya982@gmail.com") return null;
+        return kv.get(k.name, "json");
+      })
+    );
+    for (const r of records) {
+      if (!r) continue;
+      totalTrackedUsers += 1;
+      const online = Number(r.lastSeenMs || 0) > 0 && now - Number(r.lastSeenMs || 0) <= ONLINE_MS;
+      if (online) onlineUsersCount += 1;
+      const mKey = String(r.activeAiModel || "auto").trim() || "auto";
+      const mLabel =
+        String(r.activeAiModelLabel || "").trim() ||
+        (mKey === "auto" ? "Auto Free AI" : mKey.includes(":") ? mKey.split(":").slice(1).join(":") : mKey);
+      const entry = perModelMap.get(mKey) || { modelKey: mKey, modelLabel: mLabel, onlineCount: 0, totalUsers: 0 };
+      entry.totalUsers += 1;
+      if (online) entry.onlineCount += 1;
+      perModelMap.set(mKey, entry);
+    }
+    const modelBreakdown = Array.from(perModelMap.values())
+      .sort((a, b) => b.onlineCount - a.onlineCount || b.totalUsers - a.totalUsers)
+      .slice(0, 12);
+    return { onlineUsersCount, totalTrackedUsers, modelBreakdown, perModelMap };
+  } catch {
+    return empty;
+  }
+}
+
+function formatProviderHttpError(status, rawText) {
+  const cleaned = extractReadableJsonError(rawText);
+  return `HTTP ${status}: ${cleaned}`.slice(0, 240);
+}
+
+function cleanStoredErrorMessage(rawErr) {
+  const s = String(rawErr || "").trim();
+  if (!s) return "";
+  const m = s.match(/^HTTP\s+(\d+):\s*(\{[\s\S]*)$/i);
+  if (m) {
+    return `HTTP ${m[1]}: ${extractReadableJsonError(m[2])}`.slice(0, 240);
+  }
+  if (s.startsWith("{")) {
+    return extractReadableJsonError(s).slice(0, 240);
+  }
+  return s.slice(0, 240);
+}
+
+function extractReadableJsonError(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text) return "Unknown provider error";
+  try {
+    const parsed = JSON.parse(text);
+    const topMsg =
+      (typeof parsed?.error?.message === "string" && parsed.error.message.trim()) ||
+      (typeof parsed?.message === "string" && parsed.message.trim()) ||
+      (typeof parsed?.error === "string" && parsed.error.trim()) ||
+      "";
+    const metaRaw =
+      typeof parsed?.error?.metadata?.raw === "string" ? parsed.error.metadata.raw.trim() : "";
+    const metaProvider =
+      typeof parsed?.error?.metadata?.provider_name === "string"
+        ? parsed.error.metadata.provider_name.trim()
+        : "";
+    if (topMsg && metaRaw && !metaRaw.includes(topMsg)) {
+      const prefix = metaProvider ? `[${metaProvider}] ` : "";
+      return `${prefix}${topMsg} — ${metaRaw}`;
+    }
+    if (topMsg) {
+      return metaProvider ? `[${metaProvider}] ${topMsg}` : topMsg;
+    }
+  } catch {
+    // Raw text may be a truncated JSON string from earlier KV record
+    const msgMatch = text.match(/"message"\s*:\s*"([^"]+)/);
+    const rawMatch = text.match(/"raw"\s*:\s*"([^"]+)/);
+    if (msgMatch && rawMatch) return `${msgMatch[1]} — ${rawMatch[1]}`;
+    if (msgMatch) return msgMatch[1];
+  }
+  return text.replace(/\s+/g, " ").slice(0, 200);
 }
 
 function normalizeForCache(text) {
