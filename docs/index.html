@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>Prof. NEET — Download Official Android APK</title>
   <style>
     :root {
@@ -23,6 +26,15 @@
       background: var(--bg);
       color: var(--text);
       line-height: 1.6;
+    }
+    body.gate-locked {
+      overflow: hidden;
+    }
+    body.gate-locked #siteContentWrap,
+    body.gate-locked #guideFab,
+    body.gate-locked #tourCard {
+      visibility: hidden;
+      pointer-events: none;
     }
     .container {
       max-width: 920px;
@@ -624,7 +636,8 @@
     }
   </style>
 </head>
-<body>
+<body class="gate-locked">
+  <div id="siteContentWrap">
   <div class="container">
     <nav>
       <a class="brand" href="./index.html">
@@ -659,7 +672,7 @@
     <div class="hero">
       <img class="banner" src="./banner.png" alt="Prof. NEET — Physics, Chemistry, Biology" />
       <div class="hero-body">
-        <div class="pill" data-en="Official Android APK &bull; v1.5" data-hi="आधिकारिक एंड्रॉइड APK &bull; v1.5">Official Android APK &bull; v1.5</div>
+        <div class="pill" data-en="Official Android APK &bull; v1.7" data-hi="आधिकारिक एंड्रॉइड APK &bull; v1.7">Official Android APK &bull; v1.7</div>
         <h1 data-en="Master NCERT. Spot Every NEET Trap." data-hi="NCERT पर पूरी पकड़। हर NEET ट्रैप को पहचानें।">Master NCERT. Spot Every NEET Trap.</h1>
         <p class="lead"
            data-en="An AI-assisted NEET-UG study companion for Physics, Chemistry, and Biology — featuring clear English, Hinglish, and Hindi explanations, 4-part photo doubt solving, NCERT PDF audio reading, mock tests, and 10-second shortcuts."
@@ -809,6 +822,7 @@
            data-hi="डिजिटल सब्सक्रिप्शन ऐप (कोई भौतिक शिपिंग नहीं)। Prof. NEET एक स्वतंत्र शैक्षिक अध्ययन साथी है और इसका NTA, NMC या NCERT से कोई आधिकारिक संबंध या संबद्धता नहीं है।">Digital subscription app (no physical shipping). Prof. NEET is an independent educational study companion and is not affiliated with, endorsed by, or officially connected to NTA, NMC, or NCERT.</div>
     </footer>
   </div>
+  </div>
 
   <button type="button" id="guideFab" class="guide-fab" aria-label="Open step by step website guide">
     &#129517; <span data-en="Step Guide" data-hi="स्टेप गाइड">Step Guide</span>
@@ -829,7 +843,7 @@
     </div>
   </div>
 
-  <div id="contactModalOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle">
+  <div id="contactModalOverlay" class="modal-overlay open" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle">
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="contactModalTitle" class="modal-title"
@@ -917,8 +931,20 @@
       }
 
       var visitorId = getVisitorId();
+      var IS_PREVIEW_BOT = (function () {
+        try {
+          var ua = String(navigator.userAgent || "");
+          return Boolean(
+            navigator.webdriver ||
+            /bot|crawler|spider|preview|facebookexternalhit|whatsapp|slurp|bingpreview|telegrambot|headlesschrome/i.test(ua)
+          );
+        } catch (e) {
+          return false;
+        }
+      })();
 
       function trackEvent(screen, action, unpaidReason, extra) {
+        if (IS_PREVIEW_BOT) return Promise.resolve({ ok: false, skipped: true });
         try {
           var payload = {
             visitorId: visitorId,
@@ -926,19 +952,27 @@
             screen: screen,
             action: action,
             source: "website",
-            appVersion: "Web"
+            appVersion: "Web-1.7"
           };
           if (unpaidReason) payload.unpaidReason = unpaidReason;
           if (extra && extra.phone) payload.phone = extra.phone;
           if (extra && extra.city) payload.city = extra.city;
           if (extra && extra.studentName) payload.studentName = extra.studentName;
-          fetch(TELEMETRY_URL, {
+          return fetch(TELEMETRY_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
             keepalive: true
-          }).catch(function () {});
-        } catch (e) {}
+          }).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+              return { ok: Boolean(res.ok && data && data.ok === true), status: res.status, data: data };
+            });
+          }).catch(function () {
+            return { ok: false, networkError: true };
+          });
+        } catch (e) {
+          return Promise.resolve({ ok: false, networkError: true });
+        }
       }
 
       var tourSteps = [
@@ -1108,73 +1142,6 @@
         });
       }
 
-      // Show gentle first-time visitor welcome bar once (after mandatory contact gate is completed)
-      try {
-        if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar && localStorage.getItem("prof_neet_contact_required_v3") === "1") {
-          welcomeBar.classList.add("open");
-        }
-      } catch (e) {}
-
-      // Only send website open tracking once mandatory v3 contact gate is completed
-      try {
-        if (localStorage.getItem("prof_neet_contact_required_v3") === "1") {
-          trackEvent("Website Home", "Opened website");
-        }
-        setInterval(function () {
-          try {
-            if (
-              document.visibilityState === "visible" &&
-              localStorage.getItem("prof_neet_contact_required_v3") === "1"
-            ) {
-              trackEvent("Website Active", "Online on website");
-            }
-          } catch (e) {}
-        }, 120000);
-      } catch (e) {}
-
-      var dlBtn = document.getElementById("heroDownloadBtn");
-      if (dlBtn) {
-        dlBtn.addEventListener("click", function () {
-          trackEvent("Website Home", "Tapped Download APK");
-        });
-      }
-      if (waLink) {
-        waLink.addEventListener("click", function () {
-          trackEvent("Support", "Tapped WhatsApp Support");
-        });
-      }
-      var callLinks = document.querySelectorAll("a[href^='tel:']");
-      for (var c = 0; c < callLinks.length; c++) {
-        callLinks[c].addEventListener("click", function () {
-          trackEvent("Support", "Tapped Call Support");
-        });
-      }
-
-      var pricingEl = document.getElementById("pricing");
-      if (pricingEl && "IntersectionObserver" in window) {
-        var pricingSeen = false;
-        var observer = new IntersectionObserver(function (entries) {
-          if (!pricingSeen && entries[0] && entries[0].isIntersecting) {
-            pricingSeen = true;
-            trackEvent("Pricing", "Viewed ₹10 trial pricing");
-            observer.disconnect();
-          }
-        }, { threshold: 0.35 });
-        observer.observe(pricingEl);
-      }
-
-      var reasonChips = document.querySelectorAll(".reason-chip");
-      var thanksEl = document.getElementById("feedbackThanks");
-      for (var r = 0; r < reasonChips.length; r++) {
-        reasonChips[r].addEventListener("click", function () {
-          for (var j = 0; j < reasonChips.length; j++) reasonChips[j].classList.remove("selected");
-          this.classList.add("selected");
-          var reason = this.getAttribute("data-reason") || "Just checking";
-          if (thanksEl) thanksEl.style.display = "block";
-          trackEvent("Pricing", "Shared unpaid feedback", reason);
-        });
-      }
-
       // Mandatory Full Name + Mobile + Full Address Gate (applies to ALL new and existing visitors)
       var CONTACT_REQUIRED_KEY = "prof_neet_contact_required_v3";
       var SAVED_PHONE_KEY = "prof_neet_saved_phone";
@@ -1187,10 +1154,13 @@
       var contactNameInput = document.getElementById("visitorNameInput");
       var contactPhoneInput = document.getElementById("visitorPhoneInput");
       var contactCityInput = document.getElementById("visitorCityInput");
+      var contactSubmitBtn = document.getElementById("contactModalSubmit");
       var contactError = document.getElementById("contactModalError");
       var contactSuccess = document.getElementById("contactModalSuccess");
       var openCallbackBtn = document.getElementById("openCallbackBtn");
       var isMandatoryContact = false;
+      var pricingObserverStarted = false;
+      var presenceTimerStarted = false;
 
       function needsMandatoryContact() {
         try {
@@ -1202,6 +1172,37 @@
         } catch (e) {
           return true;
         }
+      }
+
+      function startPricingObserver() {
+        if (pricingObserverStarted || needsMandatoryContact()) return;
+        var pricingEl = document.getElementById("pricing");
+        if (pricingEl && "IntersectionObserver" in window) {
+          pricingObserverStarted = true;
+          var pricingSeen = false;
+          var observer = new IntersectionObserver(function (entries) {
+            if (needsMandatoryContact()) return;
+            if (!pricingSeen && entries[0] && entries[0].isIntersecting) {
+              pricingSeen = true;
+              trackEvent("Pricing", "Viewed ₹10 trial pricing");
+              observer.disconnect();
+            }
+          }, { threshold: 0.35 });
+          observer.observe(pricingEl);
+        }
+      }
+
+      function startPresenceHeartbeat() {
+        if (presenceTimerStarted || needsMandatoryContact()) return;
+        presenceTimerStarted = true;
+        trackEvent("Website Home", "Opened website");
+        setInterval(function () {
+          try {
+            if (document.visibilityState === "visible" && !needsMandatoryContact()) {
+              trackEvent("Website Active", "Online on website");
+            }
+          } catch (e) {}
+        }, 120000);
       }
 
       function openContactModal(mandatoryMode) {
@@ -1216,6 +1217,9 @@
           if (contactCityInput && !contactCityInput.value) contactCityInput.value = localStorage.getItem(SAVED_CITY_KEY) || "";
           if (contactNameInput && !contactNameInput.value) contactNameInput.value = localStorage.getItem(SAVED_NAME_KEY) || "";
         } catch (e) {}
+        if (isMandatoryContact) {
+          document.body.classList.add("gate-locked");
+        }
         document.body.style.overflow = "hidden";
         contactOverlay.classList.add("open");
       }
@@ -1223,8 +1227,66 @@
       function closeContactModal(forceUnlock) {
         if (isMandatoryContact && !forceUnlock) return;
         if (contactOverlay) contactOverlay.classList.remove("open");
+        document.body.classList.remove("gate-locked");
         document.body.style.overflow = "";
         isMandatoryContact = false;
+      }
+
+      function unlockSiteAfterContact() {
+        closeContactModal(true);
+        try {
+          if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar) {
+            welcomeBar.classList.add("open");
+          }
+        } catch (e) {}
+        startPricingObserver();
+        startPresenceHeartbeat();
+      }
+
+      function guardMandatoryAction(ev) {
+        if (needsMandatoryContact()) {
+          if (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+          openContactModal(true);
+          return false;
+        }
+        return true;
+      }
+
+      var dlBtn = document.getElementById("heroDownloadBtn");
+      if (dlBtn) {
+        dlBtn.addEventListener("click", function (ev) {
+          if (!guardMandatoryAction(ev)) return;
+          trackEvent("Website Home", "Tapped Download APK");
+        });
+      }
+      if (waLink) {
+        waLink.addEventListener("click", function (ev) {
+          if (!guardMandatoryAction(ev)) return;
+          trackEvent("Support", "Tapped WhatsApp Support");
+        });
+      }
+      var callLinks = document.querySelectorAll("a[href^='tel:']");
+      for (var c = 0; c < callLinks.length; c++) {
+        callLinks[c].addEventListener("click", function (ev) {
+          if (!guardMandatoryAction(ev)) return;
+          trackEvent("Support", "Tapped Call Support");
+        });
+      }
+
+      var reasonChips = document.querySelectorAll(".reason-chip");
+      var thanksEl = document.getElementById("feedbackThanks");
+      for (var r = 0; r < reasonChips.length; r++) {
+        reasonChips[r].addEventListener("click", function (ev) {
+          if (!guardMandatoryAction(ev)) return;
+          for (var j = 0; j < reasonChips.length; j++) reasonChips[j].classList.remove("selected");
+          this.classList.add("selected");
+          var reason = this.getAttribute("data-reason") || "Just checking";
+          if (thanksEl) thanksEl.style.display = "block";
+          trackEvent("Pricing", "Shared unpaid feedback", reason);
+        });
       }
 
       if (contactClose) {
@@ -1292,24 +1354,48 @@
             return;
           }
           if (contactError) contactError.style.display = "none";
+          if (contactSubmitBtn) {
+            contactSubmitBtn.disabled = true;
+            contactSubmitBtn.textContent = isHindi ? "सेव हो रहा है..." : "Saving...";
+          }
           trackEvent("Website Contact Gate", "Submitted required name, mobile & address", "", {
             phone: digits,
             city: city,
             studentName: visitorName
+          }).then(function (result) {
+            if (!result || !result.ok) {
+              if (contactSubmitBtn) {
+                contactSubmitBtn.disabled = false;
+                contactSubmitBtn.textContent = isHindi ? "सेव करके आगे बढ़ें" : "Save & Continue";
+              }
+              if (contactError) {
+                contactError.textContent = isHindi
+                  ? "नेटवर्क समस्या — जानकारी सेव नहीं हो सकी। कृपया इंटरनेट जांचकर दोबारा प्रयास करें।"
+                  : "Network error — details could not be saved. Please check internet and tap Save & Continue again.";
+                contactError.style.display = "block";
+              }
+              return;
+            }
+            if (contactSuccess) contactSuccess.style.display = "block";
+            try {
+              localStorage.setItem(CONTACT_REQUIRED_KEY, "1");
+              localStorage.setItem(SAVED_PHONE_KEY, digits);
+              localStorage.setItem(SAVED_CITY_KEY, city);
+              localStorage.setItem(SAVED_NAME_KEY, visitorName);
+            } catch (e) {}
+            if (contactSubmitBtn) {
+              contactSubmitBtn.disabled = false;
+              contactSubmitBtn.textContent = isHindi ? "सेव करके आगे बढ़ें" : "Save & Continue";
+            }
+            setTimeout(function () { unlockSiteAfterContact(); }, 500);
           });
-          if (contactSuccess) contactSuccess.style.display = "block";
-          try {
-            localStorage.setItem(CONTACT_REQUIRED_KEY, "1");
-            localStorage.setItem(SAVED_PHONE_KEY, digits);
-            localStorage.setItem(SAVED_CITY_KEY, city);
-            localStorage.setItem(SAVED_NAME_KEY, visitorName);
-          } catch (e) {}
-          setTimeout(function () { closeContactModal(true); }, 600);
         });
       }
 
       if (needsMandatoryContact()) {
         openContactModal(true);
+      } else {
+        unlockSiteAfterContact();
       }
     })();
   </script>

@@ -1552,6 +1552,96 @@ test("Admin tracks live online students, per-model usage, and official provider 
   assert.equal(aiStatus.elevenLabs.apiKeyUrl, "https://elevenlabs.io/app/settings/api-keys");
 });
 
+test("Admin classifies web form drop-offs vs real leads, computes liveStatusLabel, and safely cleans drop-offs", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary, handleAdminManageUser } = await import("./admin.js");
+  const json = (payload, status = 200) => new Response(JSON.stringify(payload), { status });
+  const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+
+  // 1. Old background Pricing hit (no phone, no name)
+  await env.SUBSCRIPTIONS.put(
+    "visitor:web_drop01",
+    JSON.stringify({
+      visitorId: "web_drop01",
+      lastPlatform: "WEB",
+      platforms: ["WEB"],
+      lastScreen: "Pricing",
+      lastAction: "Viewed ₹10 trial pricing",
+      paywallViews: 1,
+      firstSeenMs: twoHoursAgo,
+      lastSeenMs: twoHoursAgo,
+    })
+  );
+
+  // 2. Old cached site APK tap (no phone)
+  await env.SUBSCRIPTIONS.put(
+    "visitor:web_drop02",
+    JSON.stringify({
+      visitorId: "web_drop02",
+      lastPlatform: "WEB",
+      platforms: ["WEB"],
+      lastScreen: "Website Home",
+      lastAction: "Tapped Download APK",
+      firstSeenMs: twoHoursAgo,
+      lastSeenMs: twoHoursAgo,
+    })
+  );
+
+  // 3. Real lead who submitted contact form
+  await env.SUBSCRIPTIONS.put(
+    "visitor:web_real01",
+    JSON.stringify({
+      visitorId: "web_real01",
+      lastPlatform: "WEB",
+      platforms: ["WEB"],
+      displayName: "Aman Verma",
+      phone: "9876543210",
+      city: "Kota, Rajasthan",
+      lastScreen: "Website Contact Gate",
+      lastAction: "Submitted required name, mobile & address",
+      firstSeenMs: Date.now(),
+      lastSeenMs: Date.now(),
+    })
+  );
+
+  const summary = await (await handleAdminSummary(env, json)).json();
+  assert.equal(summary.stats.totalUsers, 3);
+  assert.equal(summary.funnelStats.webDropoffs, 2);
+  assert.equal(summary.funnelStats.realUsersCount, 1);
+
+  const pricingDrop = summary.users.find((u) => u.email === "visitor:web_drop01");
+  assert.equal(pricingDrop.journeyStage, "FORM_DROPOFF");
+  assert.equal(pricingDrop.liveStatusLabel, "LEFT 2h AGO");
+  assert.equal(pricingDrop.unpaidReason, "Background pricing hit (left before form)");
+
+  const apkDrop = summary.users.find((u) => u.email === "visitor:web_drop02");
+  assert.equal(apkDrop.journeyStage, "FORM_DROPOFF");
+  assert.equal(apkDrop.unpaidReason, "Old cached site / bypassed form");
+
+  const realLead = summary.users.find((u) => u.email === "visitor:web_real01");
+  assert.equal(realLead.journeyStage, "FORM_SUBMITTED");
+  assert.equal(realLead.liveStatusLabel, "ONLINE NOW");
+  assert.equal(realLead.unpaidReason, "Form submitted — not signed in / paid yet");
+
+  const cleanRes = await handleAdminManageUser(
+    new Request("https://verify.example/admin/manage-user", {
+      method: "POST",
+      body: JSON.stringify({ action: "cleanup_web_dropoffs" }),
+    }),
+    env,
+    json,
+    (req) => req.text(),
+    async () => {},
+    async () => {}
+  );
+  assert.equal(cleanRes.status, 200);
+  assert.equal((await cleanRes.json()).deletedCount, 2);
+  assert.equal(await env.SUBSCRIPTIONS.get("visitor:web_drop01", "json"), null);
+  assert.equal(await env.SUBSCRIPTIONS.get("visitor:web_drop02", "json"), null);
+  assert.ok(await env.SUBSCRIPTIONS.get("visitor:web_real01", "json"));
+});
+
+
 
 
 

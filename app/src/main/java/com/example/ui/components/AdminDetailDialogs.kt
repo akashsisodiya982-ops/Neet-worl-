@@ -297,8 +297,16 @@ private fun DetailedAdminUserCard(
             }
 
             DetailMetaLine("Platform", "${user.platform} • App: ${user.appVersion.ifBlank { "—" }}")
-            if (user.isOnline) {
-                DetailMetaLine("Live Status", "ONLINE NOW (active in last 5 min)")
+            val liveLabel = user.liveStatusLabel.ifBlank {
+                if (user.isOnline) "ONLINE NOW" else "OFFLINE"
+            }
+            DetailMetaLine(
+                "Live Status",
+                if (user.isOnline) "$liveLabel (active in last 5 min)"
+                else "$liveLabel • Last seen ${formatDetailTime(user.lastSeenMs)}",
+            )
+            if (user.journeyStage.isNotBlank()) {
+                DetailMetaLine("Journey Stage", user.journeyStage.replace('_', ' '))
             }
             if (user.activeAiModelLabel.isNotBlank() || user.activeAiModel.isNotBlank()) {
                 DetailMetaLine(

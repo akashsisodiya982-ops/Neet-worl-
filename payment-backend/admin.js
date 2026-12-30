@@ -912,6 +912,8 @@ async function handleAdminSummary(env, jsonResponse) {
 
   let blockedUsersCount = 0;
   let ghostAppVisitorCount = 0;
+  let webDropoffsCount = 0;
+  let realUsersCount = 0;
   let onlineUsersCount = 0;
   let onlineAppUsersCount = 0;
   let onlineWebVisitorsCount = 0;
@@ -926,9 +928,15 @@ async function handleAdminSummary(env, jsonResponse) {
     u.blocked = Boolean(activeBlock);
     u.blockReason = activeBlock?.reason || "";
     if (u.blocked) blockedUsersCount++;
-    if (u.isAnonymousVisitor && u.platform === "APP") ghostAppVisitorCount++;
+    const isGhostApp = u.isAnonymousVisitor && u.platform === "APP";
+    const isWebDropoff = u.isAnonymousVisitor && u.platform === "WEB" && !phoneDigits;
+    if (isGhostApp) ghostAppVisitorCount++;
+    else if (isWebDropoff) webDropoffsCount++;
+    else realUsersCount++;
 
     u.isOnline = !u.blocked && u.lastSeenMs > 0 && now - u.lastSeenMs <= ONLINE_WINDOW_MS;
+    u.liveStatusLabel = formatLiveStatusLabel(u, now);
+    u.journeyStage = deriveJourneyStage(u);
     if (u.isOnline) {
       onlineUsersCount++;
       if (u.platform === "WEB") onlineWebVisitorsCount++;
@@ -1066,6 +1074,8 @@ async function handleAdminSummary(env, jsonResponse) {
         pausedUsers: revokedCount,
         blockedUsers: blockedUsersCount,
         ghostAppVisitors: ghostAppVisitorCount,
+        webDropoffs: webDropoffsCount,
+        realUsersCount,
         onlineUsers: onlineUsersCount,
         onlineAppUsers: onlineAppUsersCount,
         onlineWebVisitors: onlineWebVisitorsCount,
@@ -1110,6 +1120,8 @@ async function handleAdminSummary(env, jsonResponse) {
         blocked: Boolean(u.blocked),
         blockReason: u.blockReason || "",
         isOnline: Boolean(u.isOnline),
+        liveStatusLabel: u.liveStatusLabel || "OFFLINE",
+        journeyStage: u.journeyStage || "",
         activeAiModel: u.activeAiModel || "",
         activeAiModelLabel: u.activeAiModelLabel || "",
       })),
@@ -1151,6 +1163,26 @@ async function handleAdminManageUser(
         id.startsWith("app_") ||
         (data?.lastPlatform === "APP" && !platforms.includes("WEB"));
       if (isAppGhost && typeof env.SUBSCRIPTIONS.delete === "function") {
+        await env.SUBSCRIPTIONS.delete(k.name);
+        deletedCount += 1;
+      }
+    }
+    return jsonResponse({ ok: true, action, deletedCount }, 200);
+  }
+
+  if (action === "cleanup_web_dropoffs") {
+    const visitorKeys = await listAllKeys(env.SUBSCRIPTIONS, "visitor:", 500);
+    let deletedCount = 0;
+    for (const k of visitorKeys) {
+      const id = k.name.slice("visitor:".length);
+      const data = await env.SUBSCRIPTIONS.get(k.name, "json");
+      const platforms = Array.isArray(data?.platforms) ? data.platforms : [];
+      const hasValidPhone = Boolean(normalizeIndianPhone(data?.phone || ""));
+      const isWebOnly =
+        !id.startsWith("app_") &&
+        (data?.lastPlatform === "WEB" || platforms.includes("WEB")) &&
+        !platforms.includes("APP");
+      if (isWebOnly && !hasValidPhone && typeof env.SUBSCRIPTIONS.delete === "function") {
         await env.SUBSCRIPTIONS.delete(k.name);
         deletedCount += 1;
       }
@@ -1629,6 +1661,31 @@ function formatPlatformBadge(platforms) {
   return "APP";
 }
 
+function formatLiveStatusLabel(u, now) {
+  if (u.blocked) return "BLOCKED";
+  if (u.status === "REVOKED") return "PAUSED";
+  const last = Number(u.lastSeenMs || 0);
+  if (last <= 0) return "OFFLINE";
+  const diffMs = Math.max(0, now - last);
+  if (diffMs <= ONLINE_WINDOW_MS) return "ONLINE NOW";
+  const diffMin = Math.max(1, Math.floor(diffMs / 60000));
+  if (diffMin < 60) return `LEFT ${diffMin}m AGO`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `LEFT ${diffHr}h AGO`;
+  return `LEFT ${Math.floor(diffHr / 24)}d AGO`;
+}
+
+function deriveJourneyStage(u) {
+  if (u.blocked) return "BLOCKED";
+  if (u.status === "REVOKED") return "PAUSED";
+  if (u.status === "MONTHLY_ACTIVE") return "MONTHLY_PAID";
+  if (u.status === "TRIAL_ACTIVE") return "TRIAL_ACTIVE";
+  if (u.status === "TRIAL_EXPIRED") return "TRIAL_EXPIRED";
+  if (!u.isAnonymousVisitor) return "SIGNED_IN_UNPAID";
+  if (normalizeIndianPhone(u.phone || "")) return "FORM_SUBMITTED";
+  return "FORM_DROPOFF";
+}
+
 function deriveUnpaidReason(u, now) {
   if (u.status === "MONTHLY_ACTIVE" || u.status === "TRIAL_ACTIVE") return "";
   if (u.unpaidFeedback) return u.unpaidFeedback;
@@ -1639,12 +1696,17 @@ function deriveUnpaidReason(u, now) {
   }
   if (u.status === "TRIAL_EXPIRED") return "Trial expired — recharge due";
   if (u.checkoutAttempts > 0) return "Checkout opened, payment not completed";
-  if (u.paywallViews > 0) return "Viewed paywall / pricing";
   if (u.isAnonymousVisitor) {
-    return u.platform === "APP"
-      ? "Using app without sign-in"
-      : "Browsing website (not signed in)";
+    if (u.platform === "APP") return "Using app without sign-in";
+    const hasPhone = Boolean(normalizeIndianPhone(u.phone || ""));
+    if (hasPhone) return "Form submitted — not signed in / paid yet";
+    const act = String(u.lastAction || "").toLowerCase();
+    const scr = String(u.lastScreen || "").toLowerCase();
+    if (act.includes("download apk")) return "Old cached site / bypassed form";
+    if (u.paywallViews > 0 || scr.includes("pricing")) return "Background pricing hit (left before form)";
+    return "Left before filling contact form";
   }
+  if (u.paywallViews > 0) return "Viewed paywall / pricing";
   if (u.expiresAtMs > 0 && u.expiresAtMs <= now) return "Trial expired — recharge due";
   return "Exploring app";
 }

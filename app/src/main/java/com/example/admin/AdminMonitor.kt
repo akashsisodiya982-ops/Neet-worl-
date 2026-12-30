@@ -544,6 +544,10 @@ object AdminMonitor {
                         val count = runCatching { JSONObject(body).optInt("deletedCount", 0) }.getOrDefault(0)
                         "Cleaned $count ghost unauthenticated app visitor record(s)"
                     }
+                    "cleanup_web_dropoffs" -> {
+                        val count = runCatching { JSONObject(body).optInt("deletedCount", 0) }.getOrDefault(0)
+                        "Cleaned $count unsubmitted web drop-off record(s)"
+                    }
                     else -> "Access paused for ${identifier.trim()}"
                 }
                 _state.value = _state.value.copy(isMutating = false, statusMessage = label)
@@ -1294,6 +1298,8 @@ object AdminMonitor {
                             blocked = o.optBoolean("blocked", false),
                             blockReason = o.optString("blockReason"),
                             isOnline = o.optBoolean("isOnline", false),
+                            liveStatusLabel = o.optString("liveStatusLabel"),
+                            journeyStage = o.optString("journeyStage"),
                             activeAiModel = o.optString("activeAiModel"),
                             activeAiModelLabel = o.optString("activeAiModelLabel"),
                         )
@@ -1337,6 +1343,8 @@ object AdminMonitor {
                 pausedUsers = funnelObj.optInt("pausedUsers", statsObj.optInt("revokedCount", 0)),
                 blockedUsers = funnelObj.optInt("blockedUsers", 0),
                 ghostAppVisitors = funnelObj.optInt("ghostAppVisitors", 0),
+                webDropoffs = funnelObj.optInt("webDropoffs", 0),
+                realUsersCount = funnelObj.optInt("realUsersCount", 0),
                 onlineUsers = funnelObj.optInt("onlineUsers", 0),
                 onlineAppUsers = funnelObj.optInt("onlineAppUsers", 0),
                 onlineWebVisitors = funnelObj.optInt("onlineWebVisitors", 0),

@@ -95,6 +95,8 @@ import java.util.Locale
 private val AdminTabs = listOf("Overview", "Users", "Alerts", "AI", "Controls")
 private val UserFilters = listOf(
     "ALL" to "All",
+    "LEADS_ONLY" to "Real Leads/Users",
+    "FORM_DROPOFF" to "Form Drop-offs",
     "ONLINE" to "Online Now",
     "VERIFIED_PAID" to "Razorpay Paid",
     "MANUAL_GRANT" to "Manual/Free",
@@ -739,16 +741,21 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
 
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            val realCount = if (funnel.realUsersCount > 0 || funnel.webDropoffs > 0) funnel.realUsersCount else s.totalUsers
             KpiCard(
                 title = "Total Users",
                 value = s.totalUsers.toString(),
-                subtitle = "Tap for all profiles",
+                subtitle = if (funnel.webDropoffs > 0) {
+                    "Real: $realCount • Drop-offs: ${funnel.webDropoffs}"
+                } else {
+                    "Tap for all profiles"
+                },
                 modifier = Modifier.weight(1f).testTag("kpi_total_users"),
                 onClick = {
                     onOpenDrillDown(
                         AdminDrillDownTarget.UsersList(
                             title = "All Users (${allUsers.size})",
-                            subtitle = "Signed-in students + website visitors",
+                            subtitle = "Real Users/Leads: $realCount • Web Drop-offs: ${funnel.webDropoffs}",
                             users = allUsers,
                         ),
                     )
@@ -970,6 +977,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
     onInspectUser: (AdminUserEntry) -> Unit,
 ) {
     val ghostAppCount = users.count { it.isAnonymousVisitor && it.platform == "APP" }
+    val webDropoffCount = users.count { it.isAnonymousVisitor && it.platform == "WEB" && it.phone.isBlank() }
     if (ghostAppCount > 0) {
         item {
             Surface(
@@ -1008,6 +1016,43 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
             }
         }
     }
+    if (webDropoffCount > 0) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "$webDropoffCount Web Form Drop-off(s)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Text(
+                            "Unsubmitted web hits (no phone/name). Safe cleanup — keeps all submitted leads.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                    Button(
+                        onClick = { onManageUser("", "cleanup_web_dropoffs", null, null) },
+                        enabled = !isMutating,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_cleanup_web_dropoffs_button"),
+                    ) { Text("Clean") }
+                }
+            }
+        }
+    }
     item {
         OutlinedTextField(
             value = searchQuery,
@@ -1035,6 +1080,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
     val filtered = users.filter { u ->
         val matchesFilter = when (selectedFilter) {
             "ALL" -> true
+            "LEADS_ONLY" -> !u.isAnonymousVisitor || u.phone.isNotBlank()
+            "FORM_DROPOFF" -> u.isAnonymousVisitor && u.platform == "WEB" && u.phone.isBlank()
             "ONLINE" -> u.isOnline
             "VERIFIED_PAID" -> u.isVerifiedRazorpayPayment && (u.status == "TRIAL_ACTIVE" || u.status == "MONTHLY_ACTIVE")
             "MANUAL_GRANT" -> u.isManualGrant
@@ -1571,7 +1618,12 @@ private fun UserAdminCard(
         user.status == "TRIAL_ACTIVE" -> "₹10 TRIAL"
         user.status == "TRIAL_EXPIRED" -> "EXPIRED / LEFT"
         user.status == "REVOKED" -> "PAUSED"
-        else -> if (user.isAnonymousVisitor) "VISITOR" else "UNPAID"
+        user.journeyStage == "FORM_SUBMITTED" -> "FORM SUBMITTED"
+        user.journeyStage == "FORM_DROPOFF" -> "FORM DROPOFF"
+        user.journeyStage == "SIGNED_IN_UNPAID" -> "SIGNED IN"
+        else -> if (user.isAnonymousVisitor) {
+            if (user.phone.isNotBlank()) "FORM SUBMITTED" else "FORM DROPOFF"
+        } else "UNPAID"
     }
     val platformColor = when (user.platform) {
         "APP+WEB" -> MaterialTheme.colorScheme.tertiary
@@ -1586,41 +1638,52 @@ private fun UserAdminCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (user.isOnline) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(SuccessEmerald),
-                            )
-                        }
-                        Text(
-                            user.displayName.ifBlank { user.email },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (user.isOnline) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(SuccessEmerald),
                         )
                     }
                     Text(
-                        if (user.isAnonymousVisitor) "Not signed in yet • ${user.email.removePrefix("visitor:")}" else user.email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        user.displayName.ifBlank { user.email },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
-                if (user.isOnline) {
-                    Surface(shape = RoundedCornerShape(50), color = SuccessEmerald.copy(alpha = 0.16f)) {
+                Text(
+                    if (user.isAnonymousVisitor) "Not signed in yet • ${user.email.removePrefix("visitor:")}" else user.email,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val liveText = user.liveStatusLabel.ifBlank { if (user.isOnline) "ONLINE NOW" else "" }
+                if (liveText.isNotBlank()) {
+                    val liveColor = when {
+                        user.isOnline -> SuccessEmerald
+                        user.blocked || user.status == "REVOKED" -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = liveColor.copy(alpha = 0.14f)) {
                         Text(
-                            "ONLINE",
+                            liveText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = SuccessEmerald,
+                            color = liveColor,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                         )
                     }
@@ -1631,6 +1694,7 @@ private fun UserAdminCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = platformColor,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                     )
                 }
@@ -1640,6 +1704,7 @@ private fun UserAdminCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = statusColor,
+                        maxLines = 1,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }

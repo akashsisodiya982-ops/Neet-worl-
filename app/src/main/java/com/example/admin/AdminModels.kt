@@ -81,6 +81,8 @@ data class AdminUserEntry(
     val blocked: Boolean = false,
     val blockReason: String = "",
     val isOnline: Boolean = false,
+    val liveStatusLabel: String = "",
+    val journeyStage: String = "",
     val activeAiModel: String = "",
     val activeAiModelLabel: String = "",
 )
@@ -101,6 +103,8 @@ data class UnpaidFunnelStats(
     val pausedUsers: Int = 0,
     val blockedUsers: Int = 0,
     val ghostAppVisitors: Int = 0,
+    val webDropoffs: Int = 0,
+    val realUsersCount: Int = 0,
     val onlineUsers: Int = 0,
     val onlineAppUsers: Int = 0,
     val onlineWebVisitors: Int = 0,
