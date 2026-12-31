@@ -39,6 +39,11 @@ const GITHUB_MODELS_ENDPOINT = "https://models.inference.ai.azure.com/chat/compl
 const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
 const GEMINI_OAI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const COHERE_ENDPOINT = "https://api.cohere.com/compatibility/v1/chat/completions";
+const HUGGINGFACE_ENDPOINT = "https://router.huggingface.co/v1/chat/completions";
+const SAMBANOVA_ENDPOINT = "https://api.sambanova.ai/v1/chat/completions";
+const SILICONFLOW_ENDPOINT = "https://api.siliconflow.com/v1/chat/completions";
+const ZHIPU_ENDPOINT = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
+const POLLINATIONS_ENDPOINT = "https://text.pollinations.ai/openai";
 const ELEVENLABS_TTS_ENDPOINT = "https://api.elevenlabs.io/v1/text-to-speech/";
 const ELEVENLABS_USER_SUB_ENDPOINT = "https://api.elevenlabs.io/v1/user/subscription";
 const ELEVENLABS_FREE_MONTHLY_CHARS = 10_000;
@@ -139,6 +144,26 @@ export const PROVIDER_API_KEY_META = {
   cohere: {
     secret: "COHERE_API_KEY",
     apiKeyUrl: "https://dashboard.cohere.com/api-keys",
+  },
+  huggingface: {
+    secret: "HF_TOKEN",
+    apiKeyUrl: "https://huggingface.co/settings/tokens",
+  },
+  sambanova: {
+    secret: "SAMBANOVA_API_KEY",
+    apiKeyUrl: "https://cloud.sambanova.ai/apis",
+  },
+  siliconflow: {
+    secret: "SILICONFLOW_API_KEY",
+    apiKeyUrl: "https://cloud.siliconflow.com/account/ak",
+  },
+  zhipu: {
+    secret: "ZHIPU_API_KEY",
+    apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+  },
+  pollinations: {
+    secret: "ENABLE_POLLINATIONS (No key needed)",
+    apiKeyUrl: "https://text.pollinations.ai/",
   },
   elevenlabs: {
     secret: "ELEVENLABS_API_KEY",
@@ -370,6 +395,72 @@ export const MODEL_QUOTA_SPECS = {
     tpmLimit: 0,
     resetHint: "1,000 trial req/month (~33/day)",
     whenPaidStarts: "After 1,000 trial calls/month",
+  },
+  "huggingface:meta-llama/Llama-3.3-70B-Instruct": {
+    provider: "huggingface",
+    model: "meta-llama/Llama-3.3-70B-Instruct",
+    displayName: "Hugging Face Llama 3.3 70B (Free)",
+    capability: "Open-Source Tutoring & NCERT",
+    dailyFreeLimit: 150,
+    rpmLimit: 15,
+    tpmLimit: 0,
+    resetHint: "Monthly free Inference credit",
+    whenPaidStarts: "Only if paid PRO enabled on HF account",
+  },
+  "sambanova:Meta-Llama-3.3-70B-Instruct": {
+    provider: "sambanova",
+    model: "Meta-Llama-3.3-70B-Instruct",
+    displayName: "SambaNova Llama 3.3 70B (Free Fast)",
+    capability: "Ultra-fast RDU Physics/Bio",
+    dailyFreeLimit: 100,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Resets daily",
+    whenPaidStarts: "After free tier RPD limit",
+  },
+  "sambanova:DeepSeek-R1-Distill-Llama-70B": {
+    provider: "sambanova",
+    model: "DeepSeek-R1-Distill-Llama-70B",
+    displayName: "SambaNova DeepSeek R1 70B (Free)",
+    capability: "Deep Physics Numericals",
+    dailyFreeLimit: 100,
+    rpmLimit: 10,
+    tpmLimit: 0,
+    resetHint: "Resets daily",
+    whenPaidStarts: "After free tier RPD limit",
+  },
+  "siliconflow:Qwen/Qwen2.5-7B-Instruct": {
+    provider: "siliconflow",
+    model: "Qwen/Qwen2.5-7B-Instruct",
+    displayName: "SiliconFlow Qwen 2.5 7B (Free)",
+    capability: "Hindi, Bio & Fast MCQs",
+    dailyFreeLimit: 500,
+    rpmLimit: 30,
+    tpmLimit: 0,
+    resetHint: "Free tier RPM-capped",
+    whenPaidStarts: "Only if switching to larger paid models",
+  },
+  "zhipu:glm-4-flash": {
+    provider: "zhipu",
+    model: "glm-4-flash",
+    displayName: "Zhipu GLM-4 Flash (Always FREE)",
+    capability: "Permanent Free Text Backup",
+    dailyFreeLimit: 500,
+    rpmLimit: 20,
+    tpmLimit: 0,
+    resetHint: "Permanently free tier",
+    whenPaidStarts: "Never — glm-4-flash is permanently ₹0",
+  },
+  "pollinations:openai": {
+    provider: "pollinations",
+    model: "openai",
+    displayName: "Pollinations AI Open (No Key Needed)",
+    capability: "Zero-Key Free Emergency Fallback",
+    dailyFreeLimit: 200,
+    rpmLimit: 10,
+    tpmLimit: 0,
+    resetHint: "Community free rate-limit",
+    whenPaidStarts: "₹0 forever (enable via ENABLE_POLLINATIONS=true)",
   },
 };
 
@@ -797,6 +888,11 @@ function selectModelChain(taskType, config, hasImage) {
     chain.push({ provider: "mistral", model: "mistral-small-latest", capability: "trial" });
     chain.push({ provider: "nvidia", model: "meta/llama-3.1-70b-instruct", capability: "trial" });
     chain.push({ provider: "cohere", model: "command-a-03-2025", capability: "trial" });
+    chain.push({ provider: "sambanova", model: "Meta-Llama-3.3-70B-Instruct", capability: "free_api" });
+    chain.push({ provider: "huggingface", model: "meta-llama/Llama-3.3-70B-Instruct", capability: "free_api" });
+    chain.push({ provider: "siliconflow", model: "Qwen/Qwen2.5-7B-Instruct", capability: "free_api" });
+    chain.push({ provider: "zhipu", model: "glm-4-flash", capability: "free_api" });
+    chain.push({ provider: "pollinations", model: "openai", capability: "auto_free" });
     if (config.openRouterEnabled) {
       const orPrimary = safeOpenRouterModel(config.openRouterTextModel);
       chain.push({ provider: "openrouter", model: orPrimary, capability: "auto_free" });
@@ -1261,11 +1357,12 @@ async function invokeFreeProvider({
 
   const endpoint = getProviderEndpoint(candidate.provider);
   const apiKey = getProviderApiKey(env, candidate.provider);
-  if (!endpoint || !apiKey) {
+  const isKeyless = candidate.provider === "pollinations" && Boolean(env?.ENABLE_POLLINATIONS === "true");
+  if (!endpoint || (!apiKey && !isKeyless)) {
     return { ok: false, status: 400, error: `Provider '${candidate.provider}' not configured.`, latencyMs: 0, cooldownMs: 0 };
   }
   const headers = {
-    Authorization: `Bearer ${apiKey}`,
+    ...(apiKey && apiKey !== "keyless-free" ? { Authorization: `Bearer ${apiKey}` } : {}),
     "Content-Type": "application/json",
     ...(isOpenRouter
       ? {
@@ -1721,6 +1818,11 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
     { id: "mistral", name: "Mistral Experiment", secret: "MISTRAL_API_KEY" },
     { id: "nvidia", name: "NVIDIA NIM Trial", secret: "NVIDIA_API_KEY" },
     { id: "cohere", name: "Cohere Trial", secret: "COHERE_API_KEY" },
+    { id: "huggingface", name: "Hugging Face Free", secret: "HF_TOKEN" },
+    { id: "sambanova", name: "SambaNova Free", secret: "SAMBANOVA_API_KEY" },
+    { id: "siliconflow", name: "SiliconFlow Free", secret: "SILICONFLOW_API_KEY" },
+    { id: "zhipu", name: "Zhipu GLM-4 Flash (Free)", secret: "ZHIPU_API_KEY" },
+    { id: "pollinations", name: "Pollinations AI (Keyless Free)", secret: "ENABLE_POLLINATIONS" },
   ];
 
   for (const p of providerLabels) {
@@ -2192,6 +2294,11 @@ async function handleAdminAiTest(request, env, ctx, jsonResponse, readBodyLimite
     { id: "mistral", model: "mistral-small-latest", secret: "MISTRAL_API_KEY" },
     { id: "nvidia", model: "meta/llama-3.1-70b-instruct", secret: "NVIDIA_API_KEY" },
     { id: "cohere", model: "command-a-03-2025", secret: "COHERE_API_KEY" },
+    { id: "huggingface", model: "meta-llama/Llama-3.3-70B-Instruct", secret: "HF_TOKEN" },
+    { id: "sambanova", model: "Meta-Llama-3.3-70B-Instruct", secret: "SAMBANOVA_API_KEY" },
+    { id: "siliconflow", model: "Qwen/Qwen2.5-7B-Instruct", secret: "SILICONFLOW_API_KEY" },
+    { id: "zhipu", model: "glm-4-flash", secret: "ZHIPU_API_KEY" },
+    { id: "pollinations", model: "openai", secret: "ENABLE_POLLINATIONS" },
   ];
 
   for (const pt of probeTargets) {
@@ -2537,6 +2644,11 @@ function getProviderEndpoint(provider) {
     case "github": return GITHUB_MODELS_ENDPOINT;
     case "nvidia": return NVIDIA_ENDPOINT;
     case "cohere": return COHERE_ENDPOINT;
+    case "huggingface": return HUGGINGFACE_ENDPOINT;
+    case "sambanova": return SAMBANOVA_ENDPOINT;
+    case "siliconflow": return SILICONFLOW_ENDPOINT;
+    case "zhipu": return ZHIPU_ENDPOINT;
+    case "pollinations": return POLLINATIONS_ENDPOINT;
     default: return null;
   }
 }
@@ -2552,6 +2664,11 @@ function getProviderApiKey(env, provider) {
     case "github": return env.GITHUB_MODELS_TOKEN || "";
     case "nvidia": return env.NVIDIA_API_KEY || "";
     case "cohere": return env.COHERE_API_KEY || "";
+    case "huggingface": return env.HF_TOKEN || "";
+    case "sambanova": return env.SAMBANOVA_API_KEY || "";
+    case "siliconflow": return env.SILICONFLOW_API_KEY || "";
+    case "zhipu": return env.ZHIPU_API_KEY || "";
+    case "pollinations": return env.POLLINATIONS_API_KEY || (env.ENABLE_POLLINATIONS === "true" ? "keyless-free" : "");
     default: return "";
   }
 }

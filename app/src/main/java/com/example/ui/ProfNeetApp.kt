@@ -170,6 +170,7 @@ private val Destinations = listOf(
 fun ProfNeetApp() {
     val context = LocalContext.current
     val sharedStore = remember(context) { LocalStudyStore(context.applicationContext) }
+    val coachingStore = remember(context) { com.example.data.CoachingStore(context.applicationContext) }
     val billingManager = remember(context) { BillingManager(context.applicationContext) }
     val subscriptionState by billingManager.state.collectAsStateWithLifecycle()
     val googleAuthManager = remember { GoogleAuthManager() }
@@ -234,6 +235,11 @@ fun ProfNeetApp() {
     val dailyMission by masteryVm.dailyMission.collectAsStateWithLifecycle()
     val spacedReviews by masteryVm.spacedReviews.collectAsStateWithLifecycle()
     val mockHistory by masteryVm.mockHistory.collectAsStateWithLifecycle()
+    val plannerConfig by coachingStore.plannerConfigFlow.collectAsStateWithLifecycle()
+    val mistakesList by coachingStore.mistakesFlow.collectAsStateWithLifecycle()
+    val focusLogs by coachingStore.focusLogsFlow.collectAsStateWithLifecycle()
+    val disciplineSettings by coachingStore.disciplineFlow.collectAsStateWithLifecycle()
+    val ntaMockHistory by coachingStore.ntaMocksFlow.collectAsStateWithLifecycle()
 
     val isInReader = selectedTab == MainTab.BOOKS && activeReaderChapter != null
 
@@ -247,11 +253,24 @@ fun ProfNeetApp() {
     var showUpdateDialog by remember { mutableStateOf(false) }
     var homeToolkitTarget by remember { mutableStateOf<Pair<String, NeetSubject>?>(null) }
 
+    var showMasterPlanner by remember { mutableStateOf(false) }
+    var showMistakeDiary by remember { mutableStateOf(false) }
+    var showNtaMock by remember { mutableStateOf(false) }
+    var showTrapDrills by remember { mutableStateOf(false) }
+    var focusVivaInitialTab by remember { mutableStateOf<Int?>(null) }
+    var showWeeklyReport by remember { mutableStateOf(false) }
+
     var showLoginPreview by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
     var showAiModelSheet by remember { mutableStateOf(false) }
     LaunchedEffect(context) {
         MultiAiRouterClient.ensurePrefsLoaded(context)
+    }
+    val syncedAttempts = (drillHistoryState as? DataUiState.Success)?.data.orEmpty()
+    LaunchedEffect(syncedAttempts.size) {
+        if (syncedAttempts.isNotEmpty()) {
+            coachingStore.syncWrongDrillsIntoMistakes(syncedAttempts)
+        }
     }
     var showSourcePrompt by remember(context) {
         mutableStateOf(AdminMonitor.shouldShowSourcePrompt(context))
@@ -777,6 +796,16 @@ fun ProfNeetApp() {
                                     )
                                 }
                             },
+                            pendingMistakesCount = mistakesList.count { !it.isMastered },
+                            onOpenMasterPlanner = { showMasterPlanner = true },
+                            onOpenMistakeDiary = {
+                                coachingStore.syncWrongDrillsIntoMistakes(syncedAttempts)
+                                showMistakeDiary = true
+                            },
+                            onOpenNtaMock = { showNtaMock = true },
+                            onOpenTrapDrills = { showTrapDrills = true },
+                            onOpenFocusVivaPhoto = { tab -> focusVivaInitialTab = tab },
+                            onOpenWeeklyReport = { showWeeklyReport = true },
                         )
 
                         MainTab.BOOKS -> {
@@ -1469,6 +1498,97 @@ fun ProfNeetApp() {
                     force = true,
                 )
             },
+        )
+    }
+
+    if (showMasterPlanner) {
+        val allChapters = remember { coachingStore.allChaptersFlat() }
+        com.example.ui.components.MasterPlannerSheet(
+            config = plannerConfig,
+            daysRemaining = coachingStore.daysUntilExam(plannerConfig.examDateEpochMs),
+            todaySlots = coachingStore.buildTodaySlots(spacedReviews.count { it.isDue }),
+            allChapters = allChapters,
+            isHindi = activeLanguage == TeachingLanguage.HINDI,
+            onUpdateConfig = coachingStore::updatePlannerConfig,
+            onToggleChapterComplete = coachingStore::toggleChapterComplete,
+            onAutoRebalance = {
+                coachingStore.autoRebalanceBacklog()
+                vm.showMessage("Backlog rebalanced! Today's timetable is fresh & stress-free.")
+            },
+            onOpenChapterMentor = vm::teachChapter,
+            onDismiss = { showMasterPlanner = false },
+        )
+    }
+
+    if (showMistakeDiary) {
+        com.example.ui.components.MistakeDiarySheet(
+            mistakes = mistakesList,
+            isHindi = activeLanguage == TeachingLanguage.HINDI,
+            onUpdateReason = coachingStore::updateMistakeReason,
+            onRecordRetest = coachingStore::recordMistakeRetest,
+            onDeleteMistake = coachingStore::deleteMistake,
+            onAskMentorFix = { m ->
+                vm.startNewSession()
+                vm.selectTab(MainTab.MENTOR)
+                vm.sendMentorMessage(
+                    "Explain why I got this wrong (${m.chapter}, NCERT Ref: ${m.ncertRef}):\n${m.questionText}\nCorrect Option: ${m.correctOption}. Give a crisp 1-line trick so I never repeat it.",
+                    null,
+                )
+            },
+            onDismiss = { showMistakeDiary = false },
+        )
+    }
+
+    if (showNtaMock) {
+        com.example.ui.components.NtaMockSimulatorSheet(
+            history = ntaMockHistory,
+            onCompleteMock = { result, wrongMistakes ->
+                coachingStore.recordNtaMockResult(result)
+                wrongMistakes.forEach(coachingStore::addMistake)
+                vm.showMessage("Mock saved! ${wrongMistakes.size} wrong question(s) added to Mistake Diary.")
+            },
+            onDismiss = { showNtaMock = false },
+        )
+    }
+
+    if (showTrapDrills) {
+        com.example.ui.components.NcertTrapDrillSheet(
+            activeLanguage = activeLanguage,
+            userEmail = googleAuthState.email,
+            onAddMistake = { m ->
+                coachingStore.addMistake(m)
+                vm.showMessage("Saved to Mistake Diary for 7d/21d retest.")
+            },
+            onDismiss = { showTrapDrills = false },
+        )
+    }
+
+    val fvTab = focusVivaInitialTab
+    if (fvTab != null) {
+        com.example.ui.components.FocusAndVoiceVivaSheet(
+            initialTab = fvTab,
+            focusLogs = focusLogs,
+            onLogFocusSession = { subj, ch, mins ->
+                coachingStore.logFocusSession(subj, ch, mins)
+                vm.showMessage("Logged ${mins}m focused study on ${subj.shortLabel}!")
+            },
+            onSolvePhotoDoubt = { prompt, bmp ->
+                vm.startNewSession()
+                vm.selectTab(MainTab.MENTOR)
+                vm.sendMentorMessage(prompt, bmp)
+            },
+            onDismiss = { focusVivaInitialTab = null },
+        )
+    }
+
+    if (showWeeklyReport) {
+        com.example.ui.components.WeeklyReportSheet(
+            studentName = profile?.displayName.orEmpty(),
+            report = coachingStore.buildWeeklyReport(),
+            shareText = coachingStore.formatWeeklyReportShareText(profile?.displayName.orEmpty()),
+            discipline = disciplineSettings,
+            onUpdateDiscipline = coachingStore::updateDisciplineSettings,
+            onDismiss = { showWeeklyReport = false },
         )
     }
 }

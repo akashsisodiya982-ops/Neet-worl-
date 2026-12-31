@@ -26,8 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Biotech
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -118,6 +122,13 @@ fun StudyHomeScreen(
     onDownloadUpdate: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
+    pendingMistakesCount: Int = 0,
+    onOpenMasterPlanner: () -> Unit = {},
+    onOpenMistakeDiary: () -> Unit = {},
+    onOpenNtaMock: () -> Unit = {},
+    onOpenTrapDrills: () -> Unit = {},
+    onOpenFocusVivaPhoto: (Int) -> Unit = {},
+    onOpenWeeklyReport: () -> Unit = {},
 ) {
     var selectedSubject by remember { mutableStateOf(NeetSubject.GENERAL) }
     val filteredChapters = remember(selectedSubject) {
@@ -467,6 +478,78 @@ fun StudyHomeScreen(
                         )
                     },
                 )
+            }
+
+            // Selection Coaching Suite (6 Tools — Replaces Big Coaching)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isHindi) "सेलेक्शन कोचिंग सुइट (6 टूल्स)" else "Selection Coaching Suite",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        QuickActionCard(
+                            title = if (isHindi) "मास्टर प्लानर" else "Master Planner",
+                            subtitle = if (isHindi) "ऑटो-टाइमटेबल व बैकलॉग" else "Countdown & rebalance",
+                            icon = Icons.Rounded.CalendarMonth,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            onClick = onOpenMasterPlanner,
+                            modifier = Modifier.weight(1f).testTag("open_master_planner_card"),
+                        )
+                        QuickActionCard(
+                            title = if (isHindi) "मिस्टेक डायरी" else "Mistake Diary",
+                            subtitle = if (pendingMistakesCount > 0) "$pendingMistakesCount pending retest" else "Cut negative marks",
+                            icon = Icons.Rounded.Psychology,
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            onClick = onOpenMistakeDiary,
+                            modifier = Modifier.weight(1f).testTag("open_mistake_diary_card"),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        QuickActionCard(
+                            title = if (isHindi) "NTA 720 मॉक" else "NTA Mock 720",
+                            subtitle = if (isHindi) "180Q क्लॉक व पैलेट" else "180Q/45Q + time tracker",
+                            icon = Icons.Rounded.Bolt,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            onClick = onOpenNtaMock,
+                            modifier = Modifier.weight(1f).testTag("open_nta_mock_card"),
+                        )
+                        QuickActionCard(
+                            title = if (isHindi) "NCERT ट्रैप ड्रिल" else "Trap Drills",
+                            subtitle = if (isHindi) "A–R व स्टेटमेंट I/II" else "A–R, Statement & Match",
+                            icon = Icons.Rounded.Science,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            onClick = onOpenTrapDrills,
+                            modifier = Modifier.weight(1f).testTag("open_trap_drills_card"),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        QuickActionCard(
+                            title = if (isHindi) "फोकस • वाइवा • फोटो" else "Focus & Viva",
+                            subtitle = if (isHindi) "50/10 टाइमर, वॉइस व स्नैप" else "Timer, Voice Quiz & Photo",
+                            icon = Icons.Rounded.Timer,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            onClick = { onOpenFocusVivaPhoto(0) },
+                            modifier = Modifier.weight(1f).testTag("open_focus_viva_card"),
+                        )
+                        QuickActionCard(
+                            title = if (isHindi) "रिपोर्ट व अलर्ट" else "Report & Alerts",
+                            subtitle = if (isHindi) "वीकली कार्ड व रिमाइंडर" else "Share card & reminders",
+                            icon = Icons.Rounded.Assessment,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            onClick = onOpenWeeklyReport,
+                            modifier = Modifier.weight(1f).testTag("open_weekly_report_card"),
+                        )
+                    }
+                }
             }
 
             // Formula & Named Reaction Pocket Vault Quick Banner

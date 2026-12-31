@@ -1889,6 +1889,63 @@ test("Admin Command Center tracks live activity feed, webMetrics funnel, UTM sou
   assert.equal(afterReset.webMetrics.downloadClicks, 0);
 });
 
+test("New free AI providers appear in /ai/models and Pollinations works keyless without Authorization header", async () => {
+  const env = makeEnv({ ENABLE_POLLINATIONS: "true" });
+
+  // 1. /ai/models exposes all 5 newly added free providers
+  const modelsRes = await worker.fetch(new Request("https://verify.example/ai/models"), env);
+  assert.equal(modelsRes.status, 200);
+  const modelsBody = await modelsRes.json();
+  const providerIds = new Set(modelsBody.models.map((m) => m.provider));
+  for (const expected of ["huggingface", "sambanova", "siliconflow", "zhipu", "pollinations"]) {
+    assert.ok(providerIds.has(expected), `Expected provider '${expected}' in /ai/models`);
+  }
+  const pollEntry = modelsBody.models.find((m) => m.id === "pollinations:openai");
+  assert.ok(pollEntry);
+  assert.equal(pollEntry.configured, true);
+  assert.equal(pollEntry.statusLabel, "READY");
+
+  // 2. POST /ai/route succeeds via keyless pollinations without sending a fake Bearer header
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = "";
+  let capturedAuth = undefined;
+  globalThis.fetch = async (url, init = {}) => {
+    capturedUrl = String(url);
+    capturedAuth = init.headers?.Authorization ?? init.headers?.authorization;
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: "Mitosis produces 2 diploid daughter cells." } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+  try {
+    const routeRes = await worker.fetch(
+      new Request("https://verify.example/ai/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          taskKind: "concept_explain",
+          prompt: "Explain mitosis in 1 line",
+          preferredProvider: "pollinations",
+          preferredModel: "openai",
+          language: "english",
+        }),
+      }),
+      env
+    );
+    assert.equal(routeRes.status, 200);
+    const routeBody = await routeRes.json();
+    assert.equal(routeBody.ok, true);
+    assert.equal(routeBody.provider, "pollinations");
+    assert.equal(routeBody.model, "openai");
+    assert.ok(capturedUrl.includes("pollinations.ai"));
+    assert.equal(capturedAuth, undefined, "Keyless Pollinations must not send Authorization header");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 
 
