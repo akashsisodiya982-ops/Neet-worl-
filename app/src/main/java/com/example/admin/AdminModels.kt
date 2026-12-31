@@ -216,6 +216,7 @@ data class AiRouterConfig(
     val openRouterTextModel: String = "openrouter/free",
     val openRouterVisionModel: String = "nvidia/nemotron-3.5-super-vl:free",
     val disabledModels: List<String> = emptyList(),
+    val disabledProviders: List<String> = emptyList(),
     val elevenLabsEnabled: Boolean = true,
     val elevenLabsMonthlyCharLimit: Int = 10_000,
     val cacheEnabled: Boolean = true,
@@ -263,6 +264,7 @@ data class AiHealthDiagnosis(
     val fix: String = "",
     val apiKeyUrl: String = "",
     val apiSecretName: String = "",
+    val enabled: Boolean = true,
 )
 
 data class AiOverallHealth(

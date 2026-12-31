@@ -72,6 +72,11 @@ private fun defaultApiKeyUrlForProvider(provider: String): String = when (provid
     "mistral" -> "https://console.mistral.ai/api-keys"
     "nvidia" -> "https://build.nvidia.com/explore/discover"
     "cohere" -> "https://dashboard.cohere.com/api-keys"
+    "huggingface" -> "https://huggingface.co/settings/tokens"
+    "sambanova" -> "https://cloud.sambanova.ai/apis"
+    "siliconflow" -> "https://cloud.siliconflow.cn/account/ak"
+    "zhipu" -> "https://open.bigmodel.cn/usercenter/apikeys"
+    "pollinations" -> "https://text.pollinations.ai/"
     "elevenlabs" -> "https://elevenlabs.io/app/settings/api-keys"
     "workers_ai" -> DEFAULT_CLOUDFLARE_SECRETS_URL
     else -> DEFAULT_CLOUDFLARE_SECRETS_URL
@@ -86,6 +91,11 @@ private fun defaultSecretNameForProvider(provider: String): String = when (provi
     "mistral" -> "MISTRAL_API_KEY"
     "nvidia" -> "NVIDIA_API_KEY"
     "cohere" -> "COHERE_API_KEY"
+    "huggingface" -> "HF_TOKEN"
+    "sambanova" -> "SAMBANOVA_API_KEY"
+    "siliconflow" -> "SILICONFLOW_API_KEY"
+    "zhipu" -> "ZHIPU_API_KEY"
+    "pollinations" -> "ENABLE_POLLINATIONS"
     "elevenlabs" -> "ELEVENLABS_API_KEY"
     else -> ""
 }
@@ -237,9 +247,18 @@ fun LazyListScope.aiManagementContent(
             AiHealthSummaryCard(
                 health = snap.healthSummary,
                 isLoading = state.isAiLoading,
+                isMutating = state.isMutating,
                 cloudflareSecretsUrl = cfSecretsUrl,
                 onCheckAll = { onTestAi("all") },
                 onCheckTarget = { onTestAi(it) },
+                onToggleProvider = { providerId, enabled ->
+                    onUpdateAiConfig(
+                        mapOf(
+                            "toggleProviderId" to providerId,
+                            "toggleProviderEnabled" to enabled,
+                        )
+                    )
+                },
                 onOpenUrl = onOpenUrl,
             )
         }
@@ -368,7 +387,7 @@ fun LazyListScope.aiManagementContent(
                     Text("Live Model Limit Levels (Used vs Free Cap)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    text = "Covers Groq, OpenRouter (:free), Gemini, Mistral, Cerebras, GitHub Models, NVIDIA NIM & Cohere. Models showing NEEDS KEY stay inactive until their secret key is added in Cloudflare Workers — toggle any model OFF manually before limits hit.",
+                    text = "Covers Groq, OpenRouter (:free), Gemini, Mistral, Cerebras, GitHub, NVIDIA, Cohere, Hugging Face, SambaNova, SiliconFlow, Zhipu & Pollinations. Toggle any provider or model ON/OFF anytime.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -422,10 +441,12 @@ fun LazyListScope.aiManagementContent(
                 cloudflareSecretsUrl = cfSecretsUrl,
                 onOpenUrl = onOpenUrl,
                 onToggle = { enabled ->
-                    when (p.id) {
-                        "groq" -> onUpdateAiConfig(mapOf("groqEnabled" to enabled))
-                        "openrouter" -> onUpdateAiConfig(mapOf("openRouterEnabled" to enabled))
-                    }
+                    onUpdateAiConfig(
+                        mapOf(
+                            "toggleProviderId" to p.id,
+                            "toggleProviderEnabled" to enabled,
+                        )
+                    )
                 },
             )
         }
@@ -771,7 +792,7 @@ private fun ProviderStatusCard(
     onOpenUrl: (String) -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
-    val toggleable = provider.id == "groq" || provider.id == "openrouter"
+    val toggleable = provider.id != "gemini_firebase" && provider.id != "workers_ai"
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -790,6 +811,16 @@ private fun ProviderStatusCard(
                         enabled = !isMutating,
                         onCheckedChange = onToggle,
                     )
+                } else if (provider.id == "gemini_firebase") {
+                    Surface(shape = RoundedCornerShape(50), color = SuccessEmerald.copy(alpha = 0.16f)) {
+                        Text(
+                            "PRIMARY",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = SuccessEmerald,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
             Text("Model: ${provider.activeModel}", style = MaterialTheme.typography.bodySmall)
@@ -885,9 +916,11 @@ private fun PaidUpgradeCard(item: PaidUpgradeItem, onOpenUrl: (String) -> Unit) 
 private fun AiHealthSummaryCard(
     health: AiOverallHealth,
     isLoading: Boolean,
+    isMutating: Boolean,
     cloudflareSecretsUrl: String,
     onCheckAll: () -> Unit,
     onCheckTarget: (String) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val headerColor = if (health.overallHealthy) SuccessEmerald else MaterialTheme.colorScheme.error
@@ -929,8 +962,10 @@ private fun AiHealthSummaryCard(
                 AiHealthDiagnosisRow(
                     diagnosis = d,
                     isLoading = isLoading,
+                    isMutating = isMutating,
                     cloudflareSecretsUrl = cloudflareSecretsUrl,
                     onCheck = { onCheckTarget(d.target) },
+                    onToggle = { enabled -> onToggleProvider(d.target, enabled) },
                     onOpenUrl = onOpenUrl,
                 )
             }
@@ -952,8 +987,10 @@ private fun AiHealthSummaryCard(
 private fun AiHealthDiagnosisRow(
     diagnosis: AiHealthDiagnosis,
     isLoading: Boolean,
+    isMutating: Boolean,
     cloudflareSecretsUrl: String,
     onCheck: () -> Unit,
+    onToggle: (Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val badgeColor = when (diagnosis.status) {
@@ -964,6 +1001,7 @@ private fun AiHealthDiagnosisRow(
     }
     val apiUrl = diagnosis.apiKeyUrl.ifBlank { defaultApiKeyUrlForProvider(diagnosis.target) }
     val secretName = diagnosis.apiSecretName.ifBlank { defaultSecretNameForProvider(diagnosis.target) }
+    val isToggleable = diagnosis.target != "gemini_firebase"
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -1008,15 +1046,34 @@ private fun AiHealthDiagnosisRow(
                         )
                     }
                 }
-                if (diagnosis.target != "gemini_firebase" && diagnosis.status != "NEEDS_KEY") {
-                    OutlinedButton(
-                        onClick = onCheck,
-                        enabled = !isLoading,
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Test", style = MaterialTheme.typography.labelSmall)
+                if (isToggleable) {
+                    Switch(
+                        checked = diagnosis.enabled,
+                        enabled = !isMutating,
+                        onCheckedChange = onToggle,
+                    )
+                } else {
+                    Surface(shape = RoundedCornerShape(50), color = SuccessEmerald.copy(alpha = 0.16f)) {
+                        Text(
+                            "PRIMARY",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = SuccessEmerald,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
                     }
+                }
+            }
+            if (diagnosis.target != "gemini_firebase" && diagnosis.status != "NEEDS_KEY" && diagnosis.enabled) {
+                OutlinedButton(
+                    onClick = onCheck,
+                    enabled = !isLoading,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Test ${diagnosis.displayName}", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1028,7 +1085,7 @@ private fun AiHealthDiagnosisRow(
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (secretName.isNotBlank()) "Get $secretName" else "Open Console",
+                        text = if (secretName.isNotBlank()) "Get API Key" else "Open Console",
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1038,11 +1095,11 @@ private fun AiHealthDiagnosisRow(
                     OutlinedButton(
                         onClick = { onOpenUrl(cloudflareSecretsUrl) },
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.weight(0.85f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Cloudflare Secrets", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("CF Secrets", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

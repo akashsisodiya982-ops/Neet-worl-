@@ -1946,6 +1946,122 @@ test("New free AI providers appear in /ai/models and Pollinations works keyless 
   }
 });
 
+test("Universal provider ON/OFF toggle, OpenRouter ping max_tokens>=64, and disabled model error isolation", async () => {
+  const { handleAiRouter } = await import("./ai-router.js");
+  const jsonResponse = (data, status = 200) =>
+    new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+  const helpers = {
+    jsonResponse,
+    readBodyLimited: async (r) => r.text(),
+    verifyFirebaseAdmin: async () => ({ ok: true, email: "admin@example.com" }),
+    verifyFirebaseUser: async () => ({ email: "admin@example.com" }),
+    isUserBlocked: async () => false,
+    recordAdminAlert: async () => {},
+    autoResolveAdminAlerts: async () => {},
+  };
+  const env = makeEnv({ OPENROUTER_API_KEY: "sk-or-test", MISTRAL_API_KEY: "ms-test" });
+
+  // 1. Toggle Mistral OFF via toggleProviderId
+  const pauseRes = await handleAiRouter(
+    new Request("https://verify.example/admin/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ toggleProviderId: "mistral", toggleProviderEnabled: false }),
+    }),
+    env,
+    null,
+    "/admin/ai/config",
+    helpers
+  );
+  assert.equal(pauseRes.status, 200);
+  const pauseBody = await pauseRes.json();
+  assert.ok(pauseBody.config.disabledProviders.includes("mistral"));
+
+  // 2. Seed a stale error on a single OpenRouter model AND disable that model
+  await env.SUBSCRIPTIONS.put(
+    "ai:stats",
+    JSON.stringify({
+      providers: {},
+      models: {
+        "openrouter:deepseek/deepseek-r1:free": {
+          day: new Date().toISOString().slice(0, 10),
+          dayCount: 1,
+          lastError: "HTTP 502: Empty response from provider",
+        },
+      },
+    })
+  );
+  await handleAiRouter(
+    new Request("https://verify.example/admin/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        toggleModelKey: "openrouter:deepseek/deepseek-r1:free",
+        toggleModelEnabled: false,
+      }),
+    }),
+    env,
+    null,
+    "/admin/ai/config",
+    helpers
+  );
+
+  // 3. Verify /admin/ai/status exposes ALL providers, Mistral is PAUSED (enabled=false), and OpenRouter stays HEALTHY
+  const statusRes = await handleAiRouter(
+    new Request("https://verify.example/admin/ai/status"),
+    env,
+    null,
+    "/admin/ai/status",
+    helpers
+  );
+  const statusBody = await statusRes.json();
+  assert.ok(statusBody.providers.length >= 13, "Expected all free providers in status.providers");
+  const mistralDiag = statusBody.healthSummary.diagnoses.find((d) => d.target === "mistral");
+  assert.equal(mistralDiag.status, "PAUSED");
+  assert.equal(mistralDiag.enabled, false);
+  const mistralProvider = statusBody.providers.find((p) => p.id === "mistral");
+  assert.equal(mistralProvider.enabled, false);
+  const orDiag = statusBody.healthSummary.diagnoses.find((d) => d.target === "openrouter");
+  assert.equal(orDiag.status, "HEALTHY", "Disabled errored OpenRouter model must not poison provider health");
+
+  // 4. Verify OpenRouter ping test uses max_tokens >= 64 (so reasoning models don't falsely return empty content)
+  const origFetch = globalThis.fetch;
+  let capturedMaxTokens = 0;
+  globalThis.fetch = async (_url, init = {}) => {
+    const parsed = JSON.parse(String(init.body || "{}"));
+    capturedMaxTokens = Number(parsed.max_tokens || 0);
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+  try {
+    const testRes = await handleAiRouter(
+      new Request("https://verify.example/admin/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "openrouter" }),
+      }),
+      env,
+      null,
+      "/admin/ai/test",
+      helpers
+    );
+    const testBody = await testRes.json();
+    assert.equal(testBody.results.openrouter.ok, true);
+    assert.ok(capturedMaxTokens >= 64, `Expected ping max_tokens >= 64, got ${capturedMaxTokens}`);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 5. Verify /ai/models marks Mistral models PAUSED while enabled=false
+  const pubModels = await (await worker.fetch(new Request("https://verify.example/ai/models"), env)).json();
+  const mistralModel = pubModels.models.find((m) => m.provider === "mistral");
+  assert.ok(mistralModel);
+  assert.equal(mistralModel.enabled, false);
+  assert.equal(mistralModel.statusLabel, "PAUSED");
+});
+
 
 
 

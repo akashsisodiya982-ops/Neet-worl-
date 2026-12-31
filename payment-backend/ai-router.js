@@ -688,6 +688,7 @@ function defaultConfig() {
     openRouterTextModel: "openrouter/free",
     openRouterVisionModel: "nvidia/nemotron-3.5-super-vl:free",
     disabledModels: [], // Individual model IDs paused by Admin (e.g. "groq:openai/gpt-oss-120b")
+    disabledProviders: [], // Master provider IDs paused by Admin (e.g. "mistral", "huggingface")
     elevenLabsEnabled: true,
     elevenLabsMonthlyCharLimit: ELEVENLABS_FREE_MONTHLY_CHARS,
     elevenLabsVoiceId: ELEVENLABS_DEFAULT_VOICE_ID,
@@ -814,10 +815,25 @@ export function isAllowedFreeOpenRouterModel(modelId) {
   return trimmed === "openrouter/free" || trimmed.endsWith(":free");
 }
 
+function isProviderMasterEnabled(config, providerId) {
+  const id = String(providerId || "").toLowerCase();
+  if (!id || id === "gemini_firebase") return true;
+  const disabledProviders = new Set(
+    Array.isArray(config?.disabledProviders)
+      ? config.disabledProviders.map((x) => String(x || "").toLowerCase())
+      : []
+  );
+  if (disabledProviders.has(id)) return false;
+  if (id === "groq") return config?.groqEnabled !== false;
+  if (id === "openrouter") return config?.openRouterEnabled !== false;
+  if (id === "elevenlabs") return config?.elevenLabsEnabled !== false;
+  return true;
+}
+
 function selectModelChain(taskType, config, hasImage) {
   const chain = [];
   if (hasImage || taskType === "VISION") {
-    if (config.openRouterEnabled) {
+    if (isProviderMasterEnabled(config, "openrouter")) {
       const visionModel = isAllowedFreeOpenRouterModel(config.openRouterVisionModel)
         ? config.openRouterVisionModel
         : "openrouter/free";
@@ -901,12 +917,12 @@ function selectModelChain(taskType, config, hasImage) {
     }
   }
 
-  // Deduplicate exact provider+model pairs and skip any model individually paused by Admin
+  // Deduplicate exact provider+model pairs and skip any model or provider paused by Admin
   const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
   const seen = new Set();
   return chain.filter((item) => {
     const key = `${item.provider}:${item.model}`;
-    if (disabledSet.has(key) || seen.has(key)) return false;
+    if (!isProviderMasterEnabled(config, item.provider) || disabledSet.has(key) || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
@@ -1042,9 +1058,7 @@ async function handleRouteRequest(
   if (preferredProvider && preferredModel && preferredProvider !== "auto") {
     const prefKey = `${preferredProvider}:${preferredModel}`;
     const disabledSet = new Set(Array.isArray(config.disabledModels) ? config.disabledModels : []);
-    const providerPaused =
-      (preferredProvider === "groq" && !config.groqEnabled) ||
-      (preferredProvider === "openrouter" && !config.openRouterEnabled);
+    const providerPaused = !isProviderMasterEnabled(config, preferredProvider);
     const isOpenRouterPaid =
       preferredProvider === "openrouter" && !isAllowedFreeOpenRouterModel(preferredModel);
 
@@ -1433,10 +1447,17 @@ async function invokeFreeProvider({
     }
 
     const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content;
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content;
     const text = typeof content === "string" ? content.trim() : "";
     if (!text) {
-      return { ok: false, status: 502, error: "Empty response from provider", latencyMs, cooldownMs: 0 };
+      const hasReasoning = Boolean(choice?.message?.reasoning || choice?.message?.reasoning_content);
+      const finishReason = String(choice?.finish_reason || "");
+      const detail =
+        hasReasoning || finishReason === "length"
+          ? "Reasoning model exhausted token limit before final answer — try backup :free model."
+          : "Empty response from provider";
+      return { ok: false, status: 502, error: detail, latencyMs, cooldownMs: 0 };
     }
     return { ok: true, status: 200, text, latencyMs, cooldownMs: 0 };
   } catch (err) {
@@ -1561,12 +1582,7 @@ async function handlePublicAiModels(env, jsonResponse) {
     const usedToday = rawStat.day === today ? Number(rawStat.dayCount || 0) : 0;
     const remainingToday = Math.max(0, spec.dailyFreeLimit - usedToday);
     const configured = Boolean(getProviderApiKey(env, spec.provider));
-    const providerEnabled =
-      spec.provider === "groq"
-        ? config.groqEnabled
-        : spec.provider === "openrouter"
-          ? config.openRouterEnabled
-          : true;
+    const providerEnabled = isProviderMasterEnabled(config, spec.provider);
     const enabled = providerEnabled && !disabledSet.has(key);
     const inCooldown = Number(cooldowns[key] || 0) > now;
     const hint = taskSuggestionForSpec(key, spec);
@@ -1802,6 +1818,7 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
       target: "gemini_firebase",
       displayName: "Gemini (Firebase Client SDK)",
       status: "HEALTHY",
+      enabled: true,
       detail: "Primary on-app free tier active via App Check.",
       fix: "",
       apiKeyUrl: PROVIDER_API_KEY_META.gemini_firebase.apiKeyUrl,
@@ -1827,32 +1844,45 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
 
   for (const p of providerLabels) {
     const pModels = modelQuotas.filter((m) => m.provider === p.id);
+    const activeModels = pModels.filter((m) => m.enabled);
     const hasKey = Boolean(getProviderApiKey(env, p.id));
-    const masterEnabled =
-      p.id === "groq" ? config.groqEnabled : p.id === "openrouter" ? config.openRouterEnabled : true;
-    const anyCooldown = pModels.some((m) => m.inCooldown);
-    const anyLimitHit = pModels.some((m) => m.percentUsed >= 100);
-    const anyErr = pModels.find((m) => m.lastError);
-    const anyEnabled = pModels.some((m) => m.enabled);
+    const masterEnabled = isProviderMasterEnabled(config, p.id);
+    const anyCooldown = activeModels.some((m) => m.inCooldown);
+    const anyLimitHit = activeModels.some((m) => m.percentUsed >= 100);
+    const anyErr = activeModels.find((m) => m.lastError);
+    const anyEnabled = activeModels.length > 0;
     const meta = PROVIDER_API_KEY_META[p.id] || {};
 
-    if (!hasKey) {
+    if (!masterEnabled) {
+      diagnoses.push({
+        target: p.id,
+        displayName: p.name,
+        status: "PAUSED",
+        enabled: false,
+        detail: "Manually turned OFF in Admin AI Center.",
+        fix: "Switch ON whenever you want students to use this provider again.",
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: p.secret,
+      });
+    } else if (!hasKey) {
       diagnoses.push({
         target: p.id,
         displayName: p.name,
         status: "NEEDS_KEY",
+        enabled: true,
         detail: `Secret ${p.secret} not configured in Cloudflare Workers.`,
         fix: `Tap 'Get Key' -> generate key -> add ${p.secret} in Cloudflare Worker Secrets.`,
         apiKeyUrl: meta.apiKeyUrl || "",
         apiSecretName: p.secret,
       });
-    } else if (!masterEnabled || !anyEnabled) {
+    } else if (!anyEnabled) {
       diagnoses.push({
         target: p.id,
         displayName: p.name,
         status: "PAUSED",
-        detail: "Manually turned OFF in Admin AI Center.",
-        fix: "Toggle ON when you want students to use it again.",
+        enabled: false,
+        detail: "All models under this provider are paused manually.",
+        fix: "Toggle ON the provider switch or any model below.",
         apiKeyUrl: meta.apiKeyUrl || "",
         apiSecretName: p.secret,
       });
@@ -1861,6 +1891,7 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
         target: p.id,
         displayName: p.name,
         status: "LIMIT_HIT",
+        enabled: true,
         detail: "One or more models reached daily free limit.",
         fix: "Wait for UTC daily reset or switch primary model.",
         apiKeyUrl: meta.apiKeyUrl || "",
@@ -1871,6 +1902,7 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
         target: p.id,
         displayName: p.name,
         status: "COOLDOWN",
+        enabled: true,
         detail: anyErr ? `Rate-limited: ${cleanStoredErrorMessage(anyErr.lastError).slice(0, 140)}` : "Temporary cooldown after 429/error.",
         fix: "Tap 'Check All AI' after reset to verify & auto-clear alert.",
         apiKeyUrl: meta.apiKeyUrl || "",
@@ -1878,27 +1910,38 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
       });
     } else if (anyErr && anyErr.lastError) {
       const cleanErr = cleanStoredErrorMessage(anyErr.lastError);
-      const isOrPolicyOr404 =
-        p.id === "openrouter" &&
-        (/404|data policy|privacy|no endpoints|provider returned/i.test(cleanErr));
+      let fixMsg = "Tap 'Test' to re-check or verify API key validity in Cloudflare.";
+      if (p.id === "openrouter") {
+        if (/401|403|invalid api key|unauthorized|user not found/i.test(cleanErr)) {
+          fixMsg = "OPENROUTER_API_KEY invalid/expired hai — 'Get API Key' se nayi key banakar Cloudflare Secrets me update karein.";
+        } else if (/404|data policy|privacy|no endpoints|provider returned/i.test(cleanErr)) {
+          fixMsg = "OpenRouter.ai → Settings → Privacy me 'Enable free endpoints' ON karein, ya backup :free model use karke 'Test' dabaye.";
+        } else if (/empty|token limit|reasoning|length/i.test(cleanErr)) {
+          fixMsg = "Thinking model ne reply limit bhar di thi — ab ping limit badha di hai; 'Test' dubara dabaye.";
+        } else if (/429|rate|quota/i.test(cleanErr)) {
+          fixMsg = "Free rate limit hit hui thi (50 RPD / 20 RPM) — kuch der baad ya UTC reset par 'Test' dabaye.";
+        } else if (/timeout|504/i.test(cleanErr)) {
+          fixMsg = "OpenRouter slow respond kar raha tha — 'Test' dubara dabaye ya dusra free provider ON rakhein.";
+        }
+      }
       diagnoses.push({
         target: p.id,
         displayName: p.name,
         status: "ERROR",
+        enabled: true,
         detail: cleanErr.slice(0, 220),
-        fix: isOrPolicyOr404
-          ? "OpenRouter.ai → Settings → Privacy me 'Enable free endpoints' ON karein, ya niche Model list se google/gemma-3-27b-it:free / llama-3.3-70b-instruct:free ON karke 'Test' dabaye."
-          : "Tap 'Check All AI' or verify API key validity in Cloudflare.",
+        fix: fixMsg,
         apiKeyUrl: meta.apiKeyUrl || "",
         apiSecretName: p.secret,
       });
     } else {
-      const totalLeft = pModels.reduce((sum, m) => sum + Number(m.remainingToday || 0), 0);
+      const totalLeft = activeModels.reduce((sum, m) => sum + Number(m.remainingToday || 0), 0);
       diagnoses.push({
         target: p.id,
         displayName: p.name,
         status: "HEALTHY",
-        detail: `Active & ready • ${totalLeft} free req left today across ${pModels.length} model(s).`,
+        enabled: true,
+        detail: `Active & ready • ${totalLeft} free req left today across ${activeModels.length} model(s).`,
         fix: "",
         apiKeyUrl: meta.apiKeyUrl || "",
         apiSecretName: p.secret,
@@ -1911,6 +1954,7 @@ function buildAiHealthSummary(env, config, modelQuotas, elStatus) {
     target: "elevenlabs",
     displayName: "ElevenLabs Free Voice",
     status: elStatus.levelStatus === "OK" ? "HEALTHY" : elStatus.levelStatus === "EXHAUSTED" ? "LIMIT_HIT" : elStatus.levelStatus === "NEAR_LIMIT" ? "HEALTHY" : elStatus.levelStatus,
+    enabled: Boolean(elStatus.enabled),
     detail: elStatus.configured
       ? `${elStatus.usedMonthChars}/${elStatus.monthlyCharLimit} chars used • ${elStatus.remainingChars} left this month.`
       : "ELEVENLABS_API_KEY missing (using unlimited free Android TTS).",
@@ -1988,7 +2032,7 @@ async function handleAdminAiStatus(env, jsonResponse) {
       apiSecretName: PROVIDER_API_KEY_META.gemini_firebase.secret,
     },
     {
-      ...buildProviderSummary("groq", "Groq API (Free LPU)", groqHasKey, config.groqEnabled,
+      ...buildProviderSummary("groq", "Groq API (Free LPU)", groqHasKey, isProviderMasterEnabled(config, "groq"),
         `${config.groqFastModel} / ${config.groqReasoningModel}`,
         "~10 RPM • ~100 RPD/model • ~8K TPM (free tier)",
         stats.providers.groq, activeCooldowns),
@@ -1996,13 +2040,34 @@ async function handleAdminAiStatus(env, jsonResponse) {
       apiSecretName: PROVIDER_API_KEY_META.groq.secret,
     },
     {
-      ...buildProviderSummary("openrouter", "OpenRouter API (:free Lock)", openRouterHasKey, config.openRouterEnabled,
+      ...buildProviderSummary("openrouter", "OpenRouter API (:free Lock)", openRouterHasKey, isProviderMasterEnabled(config, "openrouter"),
         `${config.openRouterTextModel} | Vision: ${config.openRouterVisionModel}`,
         "20 RPM • 50 RPD free (1,000 RPD after $10 top-up)",
         stats.providers.openrouter, activeCooldowns),
       apiKeyUrl: PROVIDER_API_KEY_META.openrouter.apiKeyUrl,
       apiSecretName: PROVIDER_API_KEY_META.openrouter.secret,
     },
+    ...[
+      { id: "gemini", name: "Gemini REST API", model: "gemini-2.5-flash", limit: "Free tier RPM/RPD via AI Studio key" },
+      { id: "cerebras", name: "Cerebras Free", model: "llama-3.3-70b", limit: "Free developer tier daily tokens" },
+      { id: "github", name: "GitHub Models", model: "gpt-4o-mini", limit: "Free GitHub token rate limits" },
+      { id: "mistral", name: "Mistral Experiment", model: "mistral-small-latest", limit: "Free experiment tier limits" },
+      { id: "nvidia", name: "NVIDIA NIM Trial", model: "meta/llama-3.1-70b-instruct", limit: "Free starter NIM credits" },
+      { id: "cohere", name: "Cohere Trial", model: "command-a-03-2025", limit: "Free trial API quota" },
+      { id: "huggingface", name: "Hugging Face Free", model: "meta-llama/Llama-3.3-70B-Instruct", limit: "Free HF serverless quota" },
+      { id: "sambanova", name: "SambaNova Free", model: "Meta-Llama-3.3-70B-Instruct", limit: "Free fast tier RPM/RPD" },
+      { id: "siliconflow", name: "SiliconFlow Free", model: "Qwen/Qwen2.5-7B-Instruct", limit: "Free Qwen 7B endpoint" },
+      { id: "zhipu", name: "Zhipu GLM-4 Flash", model: "glm-4-flash", limit: "Permanently free tier" },
+      { id: "pollinations", name: "Pollinations AI (Keyless)", model: "openai", limit: "Keyless backup (ENABLE_POLLINATIONS=true)" },
+    ].map((p) => {
+      const meta = PROVIDER_API_KEY_META[p.id] || {};
+      return {
+        ...buildProviderSummary(p.id, p.name, Boolean(getProviderApiKey(env, p.id)), isProviderMasterEnabled(config, p.id),
+          p.model, p.limit, stats.providers[p.id], activeCooldowns),
+        apiKeyUrl: meta.apiKeyUrl || "",
+        apiSecretName: meta.secret || "",
+      };
+    }),
     {
       ...buildProviderSummary("workers_ai", "Cloudflare Workers AI (Optional)", workersAiBound, false,
         "Catalog / Free 10K neurons/day",
@@ -2025,12 +2090,7 @@ async function handleAdminAiStatus(env, jsonResponse) {
     const remainingToday = Math.max(0, limit - usedToday);
     const percentUsed = limit > 0 ? Math.min(100, Math.round((usedToday * 100) / limit)) : 0;
     const providerConfigured = Boolean(getProviderApiKey(env, spec.provider));
-    const providerEnabled =
-      spec.provider === "groq"
-        ? config.groqEnabled
-        : spec.provider === "openrouter"
-          ? config.openRouterEnabled
-          : true;
+    const providerEnabled = isProviderMasterEnabled(config, spec.provider);
     const modelEnabled = !disabledSet.has(key);
     const inCooldown = Boolean(activeCooldowns[key]);
     const isActivePrimary =
@@ -2261,6 +2321,42 @@ async function handleAdminAiConfigUpdate(request, env, jsonResponse, readBodyLim
       .map((x) => x.trim().slice(0, 100))
       .slice(0, 40);
   }
+  if (typeof body.toggleProviderId === "string" && typeof body.toggleProviderEnabled === "boolean") {
+    const pid = body.toggleProviderId.trim().toLowerCase();
+    const enabled = body.toggleProviderEnabled;
+    if (pid === "elevenlabs") {
+      next.elevenLabsEnabled = enabled;
+    } else if (pid && pid !== "gemini_firebase" && pid !== "workers_ai") {
+      const pSet = new Set(
+        Array.isArray(current.disabledProviders)
+          ? current.disabledProviders.map((x) => String(x || "").toLowerCase())
+          : []
+      );
+      if (enabled) pSet.delete(pid);
+      else pSet.add(pid);
+      next.disabledProviders = Array.from(pSet).slice(0, 30);
+      if (pid === "groq") next.groqEnabled = enabled;
+      if (pid === "openrouter") next.openRouterEnabled = enabled;
+    }
+  }
+  if (Array.isArray(body.disabledProviders)) {
+    next.disabledProviders = body.disabledProviders
+      .filter((x) => typeof x === "string" && x.trim().length > 0)
+      .map((x) => x.trim().toLowerCase().slice(0, 40))
+      .slice(0, 30);
+  }
+  if (typeof body.groqEnabled === "boolean") {
+    const pSet = new Set(Array.isArray(next.disabledProviders) ? next.disabledProviders : []);
+    if (body.groqEnabled) pSet.delete("groq");
+    else pSet.add("groq");
+    next.disabledProviders = Array.from(pSet);
+  }
+  if (typeof body.openRouterEnabled === "boolean") {
+    const pSet = new Set(Array.isArray(next.disabledProviders) ? next.disabledProviders : []);
+    if (body.openRouterEnabled) pSet.delete("openrouter");
+    else pSet.add("openrouter");
+    next.disabledProviders = Array.from(pSet);
+  }
 
   await env.SUBSCRIPTIONS.put(AI_CONFIG_KEY, JSON.stringify(next), { expirationTtl: QUOTA_TTL_SECONDS });
   return jsonResponse({ ok: true, config: next }, 200);
@@ -2311,7 +2407,12 @@ async function handleAdminAiTest(request, env, ctx, jsonResponse, readBodyLimite
 
     const modelsToTry = [pt.model];
     if (pt.id === "openrouter") {
-      for (const fb of ["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "openrouter/free"]) {
+      for (const fb of [
+        "openrouter/free",
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemma-3-27b-it:free",
+        "qwen/qwen-2.5-72b-instruct:free",
+      ]) {
         if (!modelsToTry.includes(fb)) modelsToTry.push(fb);
       }
     }
@@ -2329,7 +2430,7 @@ async function handleAdminAiTest(request, env, ctx, jsonResponse, readBodyLimite
         language: "ENGLISH",
         imageBase64: "",
         requireJson: false,
-        maxTokensOverride: 16,
+        maxTokensOverride: 64,
       });
       finalResult = r;
       if (r.ok) {
@@ -2478,7 +2579,12 @@ async function checkAndConsumeQuota(kv, key, config) {
 
 async function loadConfig(kv) {
   const stored = await kv.get(AI_CONFIG_KEY, "json");
-  return { ...defaultConfig(), ...(stored || {}), freeOnlyLock: true };
+  const merged = { ...defaultConfig(), ...(stored || {}), freeOnlyLock: true };
+  merged.disabledModels = Array.isArray(merged.disabledModels) ? merged.disabledModels : [];
+  merged.disabledProviders = Array.isArray(merged.disabledProviders)
+    ? merged.disabledProviders.map((x) => String(x || "").toLowerCase()).filter(Boolean)
+    : [];
+  return merged;
 }
 
 async function loadStats(kv) {

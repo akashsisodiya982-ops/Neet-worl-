@@ -944,6 +944,15 @@ object AdminMonitor {
         val modelQuotasArr = json.optJSONArray("modelQuotas")
         val serviceMetersArr = json.optJSONArray("serviceMeters")
         val disabledModelsArr = cfgObj.optJSONArray("disabledModels")
+        val disabledProvidersArr = cfgObj.optJSONArray("disabledProviders")
+        val disabledProviders = buildList {
+            if (disabledProvidersArr != null) {
+                for (i in 0 until disabledProvidersArr.length()) {
+                    val s = disabledProvidersArr.optString(i).trim()
+                    if (s.isNotBlank()) add(s)
+                }
+            }
+        }
 
         val modelQuotas = buildList {
             if (modelQuotasArr != null) {
@@ -1047,6 +1056,7 @@ object AdminMonitor {
                             fix = o.optString("fix"),
                             apiKeyUrl = o.optString("apiKeyUrl"),
                             apiSecretName = o.optString("apiSecretName"),
+                            enabled = o.optBoolean("enabled", o.optString("status") != "PAUSED"),
                         )
                     )
                 }
@@ -1106,6 +1116,7 @@ object AdminMonitor {
                 openRouterTextModel = cfgObj.optString("openRouterTextModel", "openrouter/free"),
                 openRouterVisionModel = cfgObj.optString("openRouterVisionModel", "nvidia/nemotron-3.5-super-vl:free"),
                 disabledModels = disabledModels,
+                disabledProviders = disabledProviders,
                 elevenLabsEnabled = cfgObj.optBoolean("elevenLabsEnabled", true),
                 elevenLabsMonthlyCharLimit = cfgObj.optInt("elevenLabsMonthlyCharLimit", 10_000),
                 cacheEnabled = cfgObj.optBoolean("cacheEnabled", true),
