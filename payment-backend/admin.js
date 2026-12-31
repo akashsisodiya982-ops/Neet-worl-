@@ -13,7 +13,11 @@ const GOOGLE_JWK_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 const ALERTS_KV_KEY = "admin:alerts";
+const ACTIVITY_FEED_KV_KEY = "admin:activity_feed";
+const WEB_METRICS_KV_KEY = "admin:web_metrics";
 const MAX_ALERTS = 40;
+const MAX_ACTIVITY_FEED = 80;
+const MAX_USER_HISTORY = 10;
 const MAX_USERS_RETURNED = 200;
 const MAX_BODY_BYTES = 16384;
 const USER_TTL_SECONDS = 400 * 24 * 60 * 60;
@@ -394,6 +398,14 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   const finalPhone = normalizedPhone || existing?.phone || mergedVisitor?.phone || "";
 
   const existingPlatforms = existing?.platforms || mergedVisitor?.platforms;
+  const mergedHistory = mergeUserHistory(existing?.history || mergedVisitor?.history, {
+    tsMs: now,
+    platform,
+    screen,
+    action,
+    detail: activeAiModelLabel || unpaidReason || (normalizedPhone ? `Phone +91${normalizedPhone}` : "") || "",
+  });
+
   const record = {
     ...(existing || {}),
     ...(email ? { email } : { visitorId, isAnonymousVisitor: true }),
@@ -421,6 +433,7 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
       Number(existing?.checkoutAttempts || 0) +
       Number(mergedVisitor?.checkoutAttempts || 0) +
       (isCheckoutAttempt ? 1 : 0),
+    history: mergedHistory,
     firstSeenMs,
     lastSeenMs: now,
   };
@@ -428,6 +441,32 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   await env.SUBSCRIPTIONS.put(key, JSON.stringify(record), {
     expirationTtl: email ? USER_TTL_SECONDS : VISITOR_TTL_SECONDS,
   });
+
+  // Record meaningful live events into admin:activity_feed & website metrics (skip noisy idle pings)
+  const isNoisyPing = lowerEvent.includes("online on website") || lowerEvent.includes("app active") || lowerEvent.includes("live presence");
+  if (!isNoisyPing && (screen || action)) {
+    const category = deriveEventCategory(platform, screen, action, activeAiModelLabel, Boolean(normalizedPhone));
+    await appendAdminActivityEvent(env, {
+      tsMs: now,
+      platform,
+      category,
+      actorName: finalDisplayName || email || defaultVisitorName,
+      actorId: email || `visitor:${visitorId}`,
+      screen: screen || (platform === "WEB" ? "Website" : "App"),
+      action: action || "Activity",
+      detail: [
+        activeAiModelLabel ? `Model: ${activeAiModelLabel}` : "",
+        unpaidReason ? `Reason: ${unpaidReason}` : "",
+        normalizedPhone ? `+91${normalizedPhone}` : "",
+        city ? city.slice(0, 40) : "",
+      ].filter(Boolean).join(" • "),
+      source: finalSource,
+      appVersion: appVersion || existing?.appVersion || "",
+    });
+  }
+  if (platform === "WEB") {
+    await updateWebMetrics(env, lowerEvent, Boolean(normalizedPhone));
+  }
 
   if (email && linkedVisitorId && mergedVisitor && typeof env.SUBSCRIPTIONS.delete === "function") {
     await env.SUBSCRIPTIONS.delete(`visitor:${linkedVisitorId}`);
@@ -646,12 +685,14 @@ async function handleAdminSummary(env, jsonResponse) {
   }
 
   const now = Date.now();
-  const [userKeys, emailKeys, visitorKeys, blockedKeys, rawAlerts, rzpLive] = await Promise.all([
+  const [userKeys, emailKeys, visitorKeys, blockedKeys, rawAlerts, rawFeed, rawWebMetrics, rzpLive] = await Promise.all([
     listAllKeys(env.SUBSCRIPTIONS, "user:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "email:", 500),
     listAllKeys(env.SUBSCRIPTIONS, "visitor:", MAX_VISITORS_LISTED),
     listAllKeys(env.SUBSCRIPTIONS, "blocked:", 500),
     env.SUBSCRIPTIONS.get(ALERTS_KV_KEY, "json"),
+    env.SUBSCRIPTIONS.get(ACTIVITY_FEED_KV_KEY, "json"),
+    env.SUBSCRIPTIONS.get(WEB_METRICS_KV_KEY, "json"),
     fetchRazorpayPayments(env),
   ]);
 
@@ -727,6 +768,7 @@ async function handleAdminSummary(env, jsonResponse) {
       blockReason: "",
       activeAiModel: d.activeAiModel || "",
       activeAiModelLabel: d.activeAiModelLabel || "",
+      history: Array.isArray(d.history) ? d.history.slice(0, MAX_USER_HISTORY) : [],
       isOnline: false,
     });
   }
@@ -937,6 +979,7 @@ async function handleAdminSummary(env, jsonResponse) {
       isOnline: false,
       activeAiModel: d.activeAiModel || "",
       activeAiModelLabel: d.activeAiModelLabel || "",
+      history: Array.isArray(d.history) ? d.history.slice(0, MAX_USER_HISTORY) : [],
     });
   }
 
@@ -1145,6 +1188,10 @@ async function handleAdminSummary(env, jsonResponse) {
       health,
       unresolvedAlertCount,
       alerts: alerts.slice(0, MAX_ALERTS),
+      webMetrics: normalizeWebMetrics(rawWebMetrics),
+      activityFeed: (Array.isArray(rawFeed) ? rawFeed : [])
+        .filter((e) => e && !isAdminEmail(e.actorId))
+        .slice(0, MAX_ACTIVITY_FEED),
       users: allUsers.slice(0, MAX_USERS_RETURNED).map((u) => ({
         email: u.email,
         displayName: u.displayName,
@@ -1183,6 +1230,7 @@ async function handleAdminSummary(env, jsonResponse) {
         journeyStage: u.journeyStage || "",
         activeAiModel: u.activeAiModel || "",
         activeAiModelLabel: u.activeAiModelLabel || "",
+        history: Array.isArray(u.history) ? u.history.slice(0, MAX_USER_HISTORY) : [],
       })),
     },
     200
@@ -1247,6 +1295,24 @@ async function handleAdminManageUser(
       }
     }
     return jsonResponse({ ok: true, action, deletedCount }, 200);
+  }
+
+  if (action === "clear_activity_feed") {
+    if (typeof env.SUBSCRIPTIONS.delete === "function") {
+      await env.SUBSCRIPTIONS.delete(ACTIVITY_FEED_KV_KEY);
+    } else {
+      await env.SUBSCRIPTIONS.put(ACTIVITY_FEED_KV_KEY, "[]");
+    }
+    return jsonResponse({ ok: true, action, cleared: true }, 200);
+  }
+
+  if (action === "reset_web_metrics") {
+    if (typeof env.SUBSCRIPTIONS.delete === "function") {
+      await env.SUBSCRIPTIONS.delete(WEB_METRICS_KV_KEY);
+    } else {
+      await env.SUBSCRIPTIONS.put(WEB_METRICS_KV_KEY, "{}");
+    }
+    return jsonResponse({ ok: true, action, reset: true }, 200);
   }
 
   const isVisitorIdentifier =
@@ -1873,6 +1939,120 @@ async function fetchRazorpayPayments(env) {
       ...empty,
       error: err?.message ? String(err.message).slice(0, 80) : "Razorpay API unreachable",
     };
+  }
+}
+
+function mergeUserHistory(existingHistory, entry) {
+  const arr = Array.isArray(existingHistory) ? existingHistory.slice(0, MAX_USER_HISTORY) : [];
+  if (!entry || (!entry.screen && !entry.action)) return arr;
+  const lower = `${entry.screen || ""} ${entry.action || ""}`.toLowerCase();
+  if (lower.includes("online on website") || lower.includes("live presence") || lower.includes("app active")) {
+    return arr;
+  }
+  const cleanEntry = {
+    tsMs: Number(entry.tsMs || Date.now()),
+    platform: entry.platform === "WEB" ? "WEB" : "APP",
+    screen: cleanString(entry.screen, 50),
+    action: cleanString(entry.action, 80),
+    detail: cleanString(entry.detail, 90),
+  };
+  const top = arr[0];
+  if (top && top.screen === cleanEntry.screen && top.action === cleanEntry.action && cleanEntry.tsMs - Number(top.tsMs || 0) < 60000) {
+    return arr;
+  }
+  return [cleanEntry, ...arr].slice(0, MAX_USER_HISTORY);
+}
+
+function deriveEventCategory(platform, screen, action, activeAiModelLabel, hasPhone) {
+  const lower = `${screen || ""} ${action || ""}`.toLowerCase();
+  if (hasPhone || lower.includes("contact gate") || lower.includes("submitted required")) return "LEAD";
+  if (lower.includes("payment") || lower.includes("checkout") || lower.includes("razorpay") || lower.includes("paywall") || lower.includes("trial")) return "PAYMENT";
+  if (lower.includes("model") || lower.includes("ai ") || lower.includes("doubt") || lower.includes("mentor") || activeAiModelLabel) return "AI_MODEL";
+  if (platform === "WEB") return "WEBSITE";
+  return "APP";
+}
+
+function normalizeWebMetrics(raw) {
+  const m = raw && typeof raw === "object" ? raw : {};
+  return {
+    pageOpens: Number(m.pageOpens || 0),
+    formSubmissions: Number(m.formSubmissions || 0),
+    pricingViews: Number(m.pricingViews || 0),
+    downloadClicks: Number(m.downloadClicks || 0),
+    whatsappClicks: Number(m.whatsappClicks || 0),
+    callClicks: Number(m.callClicks || 0),
+    guideStarts: Number(m.guideStarts || 0),
+    guideCompletes: Number(m.guideCompletes || 0),
+    feedbackClicks: Number(m.feedbackClicks || 0),
+    updatedAtMs: Number(m.updatedAtMs || 0),
+  };
+}
+
+async function updateWebMetrics(env, lowerEvent, hasPhone) {
+  try {
+    const existing = normalizeWebMetrics(await env.SUBSCRIPTIONS.get(WEB_METRICS_KV_KEY, "json"));
+    let changed = false;
+    if (lowerEvent.includes("opened website")) {
+      existing.pageOpens += 1;
+      changed = true;
+    } else if (hasPhone && (lowerEvent.includes("contact gate") || lowerEvent.includes("submitted required"))) {
+      existing.formSubmissions += 1;
+      changed = true;
+    } else if (lowerEvent.includes("viewed ₹10 trial pricing") || lowerEvent.includes("pricing")) {
+      if (lowerEvent.includes("feedback")) existing.feedbackClicks += 1;
+      else existing.pricingViews += 1;
+      changed = true;
+    } else if (lowerEvent.includes("download apk")) {
+      existing.downloadClicks += 1;
+      changed = true;
+    } else if (lowerEvent.includes("whatsapp support")) {
+      existing.whatsappClicks += 1;
+      changed = true;
+    } else if (lowerEvent.includes("call support")) {
+      existing.callClicks += 1;
+      changed = true;
+    } else if (lowerEvent.includes("started step guide")) {
+      existing.guideStarts += 1;
+      changed = true;
+    } else if (lowerEvent.includes("completed step guide")) {
+      existing.guideCompletes += 1;
+      changed = true;
+    }
+    if (changed) {
+      existing.updatedAtMs = Date.now();
+      await env.SUBSCRIPTIONS.put(WEB_METRICS_KV_KEY, JSON.stringify(existing), {
+        expirationTtl: USER_TTL_SECONDS,
+      });
+    }
+  } catch {
+    // non-fatal metric write
+  }
+}
+
+async function appendAdminActivityEvent(env, evt) {
+  if (!evt || isAdminEmail(evt.actorId)) return;
+  try {
+    const existing = (await env.SUBSCRIPTIONS.get(ACTIVITY_FEED_KV_KEY, "json")) || [];
+    const list = Array.isArray(existing) ? existing : [];
+    const entry = {
+      id: `evt_${evt.tsMs || Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      tsMs: Number(evt.tsMs || Date.now()),
+      platform: evt.platform === "WEB" ? "WEB" : "APP",
+      category: cleanString(evt.category, 20) || "APP",
+      actorName: cleanString(evt.actorName, 60) || "Visitor",
+      actorId: cleanString(evt.actorId, 120),
+      screen: cleanString(evt.screen, 50),
+      action: cleanString(evt.action, 90),
+      detail: cleanString(evt.detail, 140),
+      source: VALID_SOURCES.has(evt.source) ? evt.source : "unknown",
+      appVersion: cleanString(evt.appVersion, 24),
+    };
+    const next = [entry, ...list].slice(0, MAX_ACTIVITY_FEED);
+    await env.SUBSCRIPTIONS.put(ACTIVITY_FEED_KV_KEY, JSON.stringify(next), {
+      expirationTtl: VISITOR_TTL_SECONDS,
+    });
+  } catch {
+    // non-fatal feed write
   }
 }
 

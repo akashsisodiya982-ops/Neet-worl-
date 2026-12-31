@@ -392,6 +392,29 @@ private fun DetailedAdminUserCard(
                 }
             }
 
+            if (user.history.isNotEmpty()) {
+                HorizontalDivider(modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
+                Text(
+                    text = "Step-by-Step Journey Trace (${user.history.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                user.history.forEach { step ->
+                    val stepLine = buildList {
+                        add(step.platform)
+                        if (step.screen.isNotBlank()) add(step.screen)
+                        if (step.action.isNotBlank()) add(step.action)
+                        if (step.detail.isNotBlank()) add(step.detail)
+                    }.joinToString(" • ")
+                    Text(
+                        text = "• ${formatDetailTime(step.tsMs)} — $stepLine",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             if (!user.isAnonymousVisitor) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -548,6 +548,8 @@ object AdminMonitor {
                         val count = runCatching { JSONObject(body).optInt("deletedCount", 0) }.getOrDefault(0)
                         "Cleaned $count unsubmitted web drop-off record(s)"
                     }
+                    "clear_activity_feed" -> "Live Activity Feed cleared."
+                    "reset_web_metrics" -> "Website conversion counters reset to 0."
                     else -> "Access paused for ${identifier.trim()}"
                 }
                 _state.value = _state.value.copy(isMutating = false, statusMessage = label)
@@ -1193,6 +1195,44 @@ object AdminMonitor {
         val srcObj = json.optJSONObject("trafficSources") ?: JSONObject()
         val alertsArr = json.optJSONArray("alerts")
         val usersArr = json.optJSONArray("users")
+        val webMetricsObj = json.optJSONObject("webMetrics") ?: JSONObject()
+        val activityFeedArr = json.optJSONArray("activityFeed")
+
+        val webMetrics = WebsiteMetrics(
+            pageOpens = webMetricsObj.optInt("pageOpens", 0),
+            formSubmissions = webMetricsObj.optInt("formSubmissions", 0),
+            pricingViews = webMetricsObj.optInt("pricingViews", 0),
+            downloadClicks = webMetricsObj.optInt("downloadClicks", 0),
+            whatsappClicks = webMetricsObj.optInt("whatsappClicks", 0),
+            callClicks = webMetricsObj.optInt("callClicks", 0),
+            guideStarts = webMetricsObj.optInt("guideStarts", 0),
+            guideCompletes = webMetricsObj.optInt("guideCompletes", 0),
+            feedbackClicks = webMetricsObj.optInt("feedbackClicks", 0),
+            updatedAtMs = webMetricsObj.optLong("updatedAtMs", 0L),
+        )
+
+        val activityFeed = buildList {
+            if (activityFeedArr != null) {
+                for (i in 0 until activityFeedArr.length()) {
+                    val o = activityFeedArr.optJSONObject(i) ?: continue
+                    add(
+                        AdminActivityEvent(
+                            id = o.optString("id"),
+                            tsMs = o.optLong("tsMs", 0L),
+                            platform = o.optString("platform", "APP"),
+                            category = o.optString("category", "APP"),
+                            actorName = o.optString("actorName", "Visitor"),
+                            actorId = o.optString("actorId"),
+                            screen = o.optString("screen"),
+                            action = o.optString("action"),
+                            detail = o.optString("detail"),
+                            source = o.optString("source", "website"),
+                            appVersion = o.optString("appVersion"),
+                        )
+                    )
+                }
+            }
+        }
 
         val sourcesMap = buildMap<String, Int> {
             val keys = srcObj.keys()
@@ -1303,6 +1343,23 @@ object AdminMonitor {
                             journeyStage = o.optString("journeyStage"),
                             activeAiModel = o.optString("activeAiModel"),
                             activeAiModelLabel = o.optString("activeAiModelLabel"),
+                            history = buildList {
+                                val hArr = o.optJSONArray("history")
+                                if (hArr != null) {
+                                    for (j in 0 until hArr.length()) {
+                                        val h = hArr.optJSONObject(j) ?: continue
+                                        add(
+                                            UserJourneyStep(
+                                                tsMs = h.optLong("tsMs", 0L),
+                                                platform = h.optString("platform", "APP"),
+                                                screen = h.optString("screen"),
+                                                action = h.optString("action"),
+                                                detail = h.optString("detail"),
+                                            )
+                                        )
+                                    }
+                                }
+                            },
                         )
                     )
                 }
@@ -1363,6 +1420,8 @@ object AdminMonitor {
             ),
             unresolvedAlertCount = json.optInt("unresolvedAlertCount", 0),
             alerts = alerts,
+            webMetrics = webMetrics,
+            activityFeed = activityFeed,
             users = users,
         )
     }

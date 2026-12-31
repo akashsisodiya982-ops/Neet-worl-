@@ -1753,6 +1753,143 @@ test("Admin email bypass (/telemetry/admin-check and contactEmail) excludes admi
   assert.equal(summary.users[0].contactEmail, "priya.neet@example.com");
 });
 
+test("Admin Command Center tracks live activity feed, webMetrics funnel, UTM source, user history, excludes admin, and supports resets", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary, handleAdminManageUser } = await import("./admin.js");
+  const json = (payload, status = 200) =>
+    new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+
+  const postEvent = (body) =>
+    worker.fetch(
+      new Request("https://verify.example/telemetry/event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      env
+    );
+
+  // 1. Student opens website from Instagram UTM link
+  await postEvent({
+    visitorId: "web_ig_1",
+    platform: "WEB",
+    source: "instagram",
+    screen: "Website Home",
+    action: "Opened website landing page",
+  });
+
+  // 2. Student submits mandatory form
+  await postEvent({
+    visitorId: "web_ig_1",
+    platform: "WEB",
+    source: "instagram",
+    screen: "Website Contact Gate",
+    action: "Submitted required name, mobile & address",
+    studentName: "Aarav Sharma",
+    phone: "9876543210",
+    city: "Kota, Rajasthan",
+  });
+
+  // 3. Student views pricing & clicks APK download
+  await postEvent({
+    visitorId: "web_ig_1",
+    platform: "WEB",
+    source: "instagram",
+    screen: "Pricing",
+    action: "Viewed ₹10 trial pricing",
+  });
+  await postEvent({
+    visitorId: "web_ig_1",
+    platform: "WEB",
+    source: "instagram",
+    screen: "Download",
+    action: "Clicked Download APK",
+  });
+
+  // 4. Signed-in student uses AI model on App
+  await postEvent({
+    email: "aarav@example.com",
+    platform: "APP",
+    source: "instagram",
+    screen: "AI Doubt Solver",
+    action: "Asked Physics doubt",
+    activeAiModel: "groq:openai/gpt-oss-120b",
+    activeAiModelLabel: "GPT-OSS 120B",
+    appVersion: "1.7",
+  });
+
+  // 5. Admin events MUST NEVER enter feed, history, or webMetrics
+  await postEvent({
+    email: "akashsisodiya982@gmail.com",
+    platform: "WEB",
+    source: "instagram",
+    screen: "Website Home",
+    action: "Opened website landing page",
+  });
+  await postEvent({
+    visitorId: "web_admin_ig",
+    platform: "WEB",
+    source: "instagram",
+    screen: "Download",
+    action: "Clicked Download APK",
+    contactEmail: "akashsisodiya982@gmail.com",
+  });
+
+  const summary = await (await handleAdminSummary(env, json)).json();
+
+  // webMetrics captured student events only (admin skipped)
+  assert.equal(summary.webMetrics.pageOpens, 1);
+  assert.equal(summary.webMetrics.formSubmissions, 1);
+  assert.equal(summary.webMetrics.pricingViews, 1);
+  assert.equal(summary.webMetrics.downloadClicks, 1);
+
+  // activityFeed has newest first, preserves source instagram, and excludes admin
+  assert.equal(summary.activityFeed.length, 5);
+  assert.equal(summary.activityFeed[0].actorId, "aarav@example.com");
+  assert.equal(summary.activityFeed[0].category, "AI_MODEL");
+  assert.equal(summary.activityFeed[0].source, "instagram");
+  assert.ok(summary.activityFeed.every((e) => !e.actorId.includes("akashsisodiya982")));
+
+  // per-user history preserved on website visitor
+  const igVisitor = summary.users.find((u) => u.email === "visitor:web_ig_1");
+  assert.ok(igVisitor);
+  assert.equal(igVisitor.source, "instagram");
+  assert.ok(igVisitor.history.length >= 4);
+
+  // Maintenance: clear_activity_feed & reset_web_metrics
+  const clearFeedRes = await handleAdminManageUser(
+    new Request("https://verify.example/admin/manage-user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "clear_activity_feed", identifier: "" }),
+    }),
+    env,
+    json,
+    async (r) => r.text(),
+    async () => {}
+  );
+  assert.equal(clearFeedRes.status, 200);
+
+  const resetMetricsRes = await handleAdminManageUser(
+    new Request("https://verify.example/admin/manage-user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reset_web_metrics", identifier: "" }),
+    }),
+    env,
+    json,
+    async (r) => r.text(),
+    async () => {}
+  );
+  assert.equal(resetMetricsRes.status, 200);
+
+  const afterReset = await (await handleAdminSummary(env, json)).json();
+  assert.equal(afterReset.activityFeed.length, 0);
+  assert.equal(afterReset.webMetrics.pageOpens, 0);
+  assert.equal(afterReset.webMetrics.downloadClicks, 0);
+});
+
+
 
 
 

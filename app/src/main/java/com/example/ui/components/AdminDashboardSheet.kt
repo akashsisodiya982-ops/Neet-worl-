@@ -1,7 +1,11 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -92,7 +96,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val AdminTabs = listOf("Overview", "Users", "Alerts", "AI", "Controls")
+private val AdminTabs = listOf("Overview", "Live", "Users", "Alerts", "AI", "Controls")
 private val UserFilters = listOf(
     "ALL" to "All",
     "LEADS_ONLY" to "Real Leads/Users",
@@ -128,6 +132,8 @@ fun AdminDashboardScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedFilter by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
+    var liveCategory by remember { mutableStateOf("ALL") }
+    var liveSearchQuery by remember { mutableStateOf("") }
     var globalSearchQuery by remember { mutableStateOf("") }
     var manualEmail by remember { mutableStateOf("") }
     var drillDownTarget by remember { mutableStateOf<AdminDrillDownTarget?>(null) }
@@ -210,7 +216,7 @@ fun AdminDashboardScreen(
                     color = if (hasProblem) MaterialTheme.colorScheme.errorContainer
                     else MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(14.dp),
-                    onClick = { if (hasProblem) selectedTab = 2 else onRunSelfTest() },
+                    onClick = { if (hasProblem) selectedTab = 3 else onRunSelfTest() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -256,7 +262,7 @@ fun AdminDashboardScreen(
                     shape = RoundedCornerShape(14.dp),
                     onClick = {
                         globalSearchQuery = ""
-                        selectedTab = 3
+                        selectedTab = 4
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -343,7 +349,7 @@ fun AdminDashboardScreen(
                     edgePadding = 8.dp,
                 ) {
                 AdminTabs.forEachIndexed { idx, title ->
-                    val label = if (idx == 2 && alertCount > 0) "$title ($alertCount)" else title
+                    val label = if (idx == 3 && alertCount > 0) "$title ($alertCount)" else title
                     Tab(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
@@ -395,8 +401,34 @@ fun AdminDashboardScreen(
                             state = state,
                             onRunSelfTest = onRunSelfTest,
                             onOpenDrillDown = { drillDownTarget = it },
+                            onJumpToTab = { selectedTab = it },
+                            onManageUser = onManageUser,
+                            onInspectUser = { u ->
+                                drillDownTarget = AdminDrillDownTarget.UsersList(
+                                    title = u.displayName.ifBlank { u.email },
+                                    subtitle = "Complete student profile & Razorpay status",
+                                    users = listOf(u),
+                                )
+                            },
                         )
-                        1 -> usersContent(
+                        1 -> liveTraceContent(
+                            events = summary?.activityFeed.orEmpty(),
+                            users = summary?.users.orEmpty(),
+                            selectedCategory = liveCategory,
+                            onCategoryChange = { liveCategory = it },
+                            searchQuery = liveSearchQuery,
+                            onSearchChange = { liveSearchQuery = it },
+                            isMutating = state.isMutating,
+                            onInspectUser = { u ->
+                                drillDownTarget = AdminDrillDownTarget.UsersList(
+                                    title = u.displayName.ifBlank { u.email },
+                                    subtitle = "Complete student profile & journey trace",
+                                    users = listOf(u),
+                                )
+                            },
+                            onClearFeed = { onManageUser("", "clear_activity_feed", null, null) },
+                        )
+                        2 -> usersContent(
                             users = summary?.users.orEmpty(),
                             selectedFilter = selectedFilter,
                             onFilterChange = { selectedFilter = it },
@@ -415,12 +447,12 @@ fun AdminDashboardScreen(
                                 )
                             },
                         )
-                        2 -> alertsContent(
+                        3 -> alertsContent(
                             alerts = summary?.alerts.orEmpty(),
                             isMutating = state.isMutating,
                             onResolveAlert = onResolveAlert,
                         )
-                        3 -> aiManagementContent(
+                        4 -> aiManagementContent(
                             state = state,
                             onRefreshAi = onRefreshAi,
                             onTestAi = onTestAi,
@@ -429,7 +461,8 @@ fun AdminDashboardScreen(
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             },
                         )
-                        4 -> controlsContent(
+                        5 -> controlsContent(
+                            summary = summary,
                             appConfig = state.appConfig,
                             onUpdateAppConfig = onUpdateAppConfig,
                             manualEmail = manualEmail,
@@ -445,8 +478,14 @@ fun AdminDashboardScreen(
                                     pausedRemainingDays = match?.pausedRemainingDays ?: 0,
                                 )
                             },
+                            onClearResolvedAlerts = { onResolveAlert(null, false, true) },
                             onRunSelfTest = onRunSelfTest,
                             onSendTestAlert = onSendTestAlert,
+                            onCopyLink = { label, url ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(label, url))
+                                Toast.makeText(context, "Copied $label link", Toast.LENGTH_SHORT).show()
+                            },
                             onOpenUrl = { url ->
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             },
@@ -546,6 +585,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
     state: AdminUiState,
     onRunSelfTest: () -> Unit,
     onOpenDrillDown: (AdminDrillDownTarget) -> Unit,
+    onJumpToTab: (Int) -> Unit = {},
+    onManageUser: (String, String, Int?, String?) -> Unit = { _, _, _, _ -> },
+    onInspectUser: (AdminUserEntry) -> Unit = {},
 ) {
     if (summary == null) {
         item {
@@ -581,6 +623,38 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewContent(
 
     val onlineUsersList = allUsers.filter { it.isOnline }
     val funnel = summary.funnelStats
+
+    item(key = "admin_cc_banner") {
+        AdminCommandCenterBanner(
+            onlineCount = funnel.onlineUsers,
+            feedCount = summary.activityFeed.size,
+            realLeadsCount = funnel.realUsersCount,
+            onJumpToLive = { onJumpToTab(1) },
+            onJumpToUsers = { onJumpToTab(2) },
+            onJumpToAi = { onJumpToTab(4) },
+            onJumpToControls = { onJumpToTab(5) },
+        )
+    }
+
+    item(key = "admin_web_funnel") {
+        WebsiteAnalyticsFunnelCard(
+            metrics = summary.webMetrics,
+            realPaidCount = verifiedActiveUsers.size,
+            onOpenLiveFeed = { onJumpToTab(1) },
+            onResetMetrics = { onManageUser("", "reset_web_metrics", null, null) },
+        )
+    }
+
+    item(key = "admin_latest_events") {
+        LatestEventsPreviewCard(
+            events = summary.activityFeed,
+            onViewAll = { onJumpToTab(1) },
+            onInspectEvent = { evt ->
+                val matched = findMatchingUser(allUsers, evt.actorId)
+                if (matched != null) onInspectUser(matched) else onJumpToTab(1)
+            },
+        )
+    }
 
     item {
         Surface(
@@ -1091,6 +1165,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.usersContent(
         }
         val matchesQuery = q.isEmpty() ||
             u.email.lowercase().contains(q) ||
+            u.contactEmail.lowercase().contains(q) ||
             u.phone.lowercase().contains(q) ||
             u.city.lowercase().contains(q) ||
             u.displayName.lowercase().contains(q) ||
@@ -1178,6 +1253,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.alertsContent(
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
+    summary: AdminSummary?,
     appConfig: RemoteAppConfig,
     onUpdateAppConfig: (Map<String, Any>) -> Unit,
     manualEmail: String,
@@ -1185,10 +1261,32 @@ private fun androidx.compose.foundation.lazy.LazyListScope.controlsContent(
     isMutating: Boolean,
     onManageUser: (String, String, Int?, String?) -> Unit,
     onRequestUnpauseEmail: (String) -> Unit,
+    onClearResolvedAlerts: () -> Unit,
     onRunSelfTest: () -> Unit,
     onSendTestAlert: () -> Unit,
+    onCopyLink: (String, String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
+    val allUsers = summary?.users.orEmpty()
+    val ghostAppCount = allUsers.count { it.isAnonymousVisitor && it.platform == "APP" }
+    val webDropoffCount = allUsers.count { it.isAnonymousVisitor && it.platform == "WEB" && it.phone.isBlank() }
+    val resolvedAlertCount = summary?.alerts?.count { it.resolved } ?: 0
+    val feedCount = summary?.activityFeed?.size ?: 0
+    item(key = "ctrl_campaign_links") {
+        CampaignLinksCard(onCopyLink = onCopyLink)
+    }
+    item(key = "ctrl_maintenance_console") {
+        PlatformMaintenanceCard(
+            ghostAppCount = ghostAppCount,
+            webDropoffCount = webDropoffCount,
+            resolvedAlertCount = resolvedAlertCount,
+            feedCount = feedCount,
+            isMutating = isMutating,
+            onManageUser = onManageUser,
+            onClearResolvedAlerts = onClearResolvedAlerts,
+            onRunSelfTest = onRunSelfTest,
+        )
+    }
     item {
         FeatureKillSwitchesCard(
             appConfig = appConfig,
@@ -2073,13 +2171,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.globalAdminSearchCont
     }.take(10)
 
     val settingIndex = listOf(
-        Triple("ElevenLabs Free Voice (10K Cap)", "Toggle ON/OFF, free monthly quota, API key check", 3),
-        Triple("All AI Health Check & Auto-Resolve", "Test Groq, OpenRouter, Gemini, Cerebras, Mistral, Cohere, NVIDIA, GitHub", 3),
-        Triple("Feature Kill Switches", "Pause/enable Virtual Lab, Mentor, Doubt Solver, PDF Reader, Drills", 4),
-        Triple("App Update Notification (APK Link)", "Push new versionCode & force-update notification to existing apps", 4),
-        Triple("Manual User Pause / Unpause", "Grant 10d trial, 31d monthly, pause or restore custom days", 4),
+        Triple("Live Trace Feed & Click History", "Inspect every website click, lead, payment & AI event live", 1),
+        Triple("UTM Campaign Links & Maintenance Console", "Copy Instagram/YouTube/WhatsApp links & 1-tap cleanups", 5),
+        Triple("ElevenLabs Free Voice (10K Cap)", "Toggle ON/OFF, free monthly quota, API key check", 4),
+        Triple("All AI Health Check & Auto-Resolve", "Test Groq, OpenRouter, Gemini, Cerebras, Mistral, Cohere, NVIDIA, GitHub", 4),
+        Triple("Feature Kill Switches", "Pause/enable Virtual Lab, Mentor, Doubt Solver, PDF Reader, Drills", 5),
+        Triple("App Update Notification (APK Link)", "Push new versionCode & force-update notification to existing apps", 5),
+        Triple("Manual User Pause / Unpause", "Grant 10d trial, 31d monthly, pause or restore custom days", 5),
         Triple("Razorpay Live Sync & Revenue", "Inspect exact captured payment IDs & refunds", 0),
-        Triple("Backend Self-Test & Test Alert", "Check KV, Webhook, App Check & Firebase health", 4),
+        Triple("Backend Self-Test & Test Alert", "Check KV, Webhook, App Check & Firebase health", 5),
     ).filter { (title, desc, _) ->
         title.lowercase().contains(query) || desc.lowercase().contains(query)
     }
@@ -2125,7 +2225,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.globalAdminSearchCont
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                onClick = { onJumpToTab(3) },
+                onClick = { onJumpToTab(4) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -2156,7 +2256,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.globalAdminSearchCont
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                onClick = { onJumpToTab(3) },
+                onClick = { onJumpToTab(4) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(

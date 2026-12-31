@@ -1012,6 +1012,32 @@
       }
 
       var visitorId = getVisitorId();
+      var UTM_SOURCE_KEY = "prof_neet_utm_source_v1";
+      var TRAFFIC_SOURCE = (function () {
+        var allowed = { instagram: 1, facebook: 1, youtube: 1, whatsapp: 1, website: 1, other: 1 };
+        function norm(raw) {
+          var s = String(raw || "").trim().toLowerCase();
+          if (s === "ig" || s === "insta") return "instagram";
+          if (s === "fb" || s === "meta") return "facebook";
+          if (s === "yt" || s === "youtu") return "youtube";
+          if (s === "wa") return "whatsapp";
+          return allowed[s] ? s : "";
+        }
+        try {
+          var qs = String(window.location.search || "");
+          var m = qs.match(/[?&](?:utm_source|ref|src)=([^&]+)/i);
+          if (m && m[1]) {
+            var parsed = norm(decodeURIComponent(m[1]));
+            if (parsed) {
+              localStorage.setItem(UTM_SOURCE_KEY, parsed);
+              return parsed;
+            }
+          }
+          var savedSrc = norm(localStorage.getItem(UTM_SOURCE_KEY));
+          if (savedSrc) return savedSrc;
+        } catch (e) {}
+        return "website";
+      })();
       var IS_PREVIEW_BOT = (function () {
         try {
           var ua = String(navigator.userAgent || "");
@@ -1056,7 +1082,7 @@
             platform: "WEB",
             screen: screen,
             action: action,
-            source: "website",
+            source: TRAFFIC_SOURCE,
             appVersion: "Web-1.7"
           };
           if (unpaidReason) payload.unpaidReason = unpaidReason;

@@ -86,6 +86,42 @@ data class AdminUserEntry(
     val journeyStage: String = "",
     val activeAiModel: String = "",
     val activeAiModelLabel: String = "",
+    val history: List<UserJourneyStep> = emptyList(),
+)
+
+data class UserJourneyStep(
+    val tsMs: Long = 0L,
+    val platform: String = "APP",
+    val screen: String = "",
+    val action: String = "",
+    val detail: String = "",
+)
+
+data class AdminActivityEvent(
+    val id: String = "",
+    val tsMs: Long = 0L,
+    val platform: String = "APP",
+    val category: String = "APP",
+    val actorName: String = "Visitor",
+    val actorId: String = "",
+    val screen: String = "",
+    val action: String = "",
+    val detail: String = "",
+    val source: String = "website",
+    val appVersion: String = "",
+)
+
+data class WebsiteMetrics(
+    val pageOpens: Int = 0,
+    val formSubmissions: Int = 0,
+    val pricingViews: Int = 0,
+    val downloadClicks: Int = 0,
+    val whatsappClicks: Int = 0,
+    val callClicks: Int = 0,
+    val guideStarts: Int = 0,
+    val guideCompletes: Int = 0,
+    val feedbackClicks: Int = 0,
+    val updatedAtMs: Long = 0L,
 )
 
 data class ModelUserCount(
@@ -140,6 +176,8 @@ data class AdminSummary(
     val health: AdminHealth = AdminHealth(),
     val unresolvedAlertCount: Int = 0,
     val alerts: List<AdminAlertItem> = emptyList(),
+    val webMetrics: WebsiteMetrics = WebsiteMetrics(),
+    val activityFeed: List<AdminActivityEvent> = emptyList(),
     val users: List<AdminUserEntry> = emptyList(),
 )
 
