@@ -73,6 +73,7 @@ data class AdminUserEntry(
     val phone: String = "",
     val phoneCapturedAtMs: Long = 0L,
     val city: String = "",
+    val contactEmail: String = "",
     val checkoutAttempts: Int = 0,
     val paywallViews: Int = 0,
     val isAnonymousVisitor: Boolean = false,

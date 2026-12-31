@@ -350,6 +350,9 @@ private fun DetailedAdminUserCard(
             if (user.city.isNotBlank()) {
                 DetailMetaLine("City / Address", user.city)
             }
+            if (user.contactEmail.isNotBlank()) {
+                DetailMetaLine("Optional Email", user.contactEmail)
+            }
             if (user.phone.isNotBlank()) {
                 val safePhone = user.phone.filter { it.isDigit() }.takeLast(10)
                 val greetingName = user.displayName.takeIf { it.isNotBlank() && !it.startsWith("Website Visitor", ignoreCase = true) } ?: "ji"

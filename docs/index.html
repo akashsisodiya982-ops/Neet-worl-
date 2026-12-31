@@ -634,11 +634,79 @@
       color: #8fa5b0;
       text-align: center;
     }
+    .admin-mode-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: linear-gradient(135deg, rgba(245, 190, 79, 0.18), rgba(78, 205, 196, 0.14));
+      border: 1.5px solid var(--gold);
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+    }
+    .admin-mode-bar.open { display: flex; }
+    .admin-mode-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .admin-mode-badge {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+    .admin-mode-sub {
+      font-size: 13px;
+      color: var(--text);
+      font-weight: 600;
+    }
+    .admin-mode-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .admin-chip-btn {
+      min-height: 40px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .admin-chip-btn.primary {
+      border-color: var(--gold);
+      background: var(--gold);
+      color: #0a181f;
+    }
+    .modal-helper {
+      margin: -4px 0 10px;
+      font-size: 12px;
+      color: #9eb5c0;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body class="gate-locked">
   <div id="siteContentWrap">
   <div class="container">
+    <div id="adminModeBar" class="admin-mode-bar" role="region" aria-label="Admin preview controls">
+      <div class="admin-mode-info">
+        <span class="admin-mode-badge" data-en="ADMIN PREVIEW MODE" data-hi="एडमिन प्रीव्यू मोड">ADMIN PREVIEW MODE</span>
+        <span class="admin-mode-sub" data-en="Not counted in student stats • Tracking paused" data-hi="स्टूडेंट गिनती में शामिल नहीं • ट्रैकिंग बंद है">Not counted in student stats • Tracking paused</span>
+      </div>
+      <div class="admin-mode-actions">
+        <button type="button" id="adminTestFormBtn" class="admin-chip-btn primary" data-en="Test Student Form" data-hi="स्टूडेंट फॉर्म टेस्ट करें">Test Student Form</button>
+        <button type="button" id="adminExitBtn" class="admin-chip-btn" data-en="Exit Admin" data-hi="एडमिन मोड बंद करें">Exit Admin</button>
+      </div>
+    </div>
     <nav>
       <a class="brand" href="./index.html">
         <img src="./icon.png" alt="Prof. NEET icon" />
@@ -856,12 +924,12 @@
          data-hi="Prof. NEET वेबसाइट में आगे बढ़ने से पहले अपना पूरा नाम, 10 अंकों का मोबाइल / WhatsApp नंबर और शहर / पूरा पता भरना अनिवार्य है। इसे skip नहीं किया जा सकता।">
         Before entering Prof. NEET, please fill your Full Name, 10-digit Mobile / WhatsApp Number, and Full City / Address. This step cannot be skipped.
       </p>
-      <form id="contactModalForm">
+      <form id="contactModalForm" novalidate>
         <label class="modal-label" for="visitorNameInput"
                data-en="Your Full Name *"
                data-hi="आपका पूरा नाम *">Your Full Name *</label>
         <input id="visitorNameInput" class="modal-input" type="text" maxlength="60" autocomplete="name"
-               placeholder="e.g. Rohan Sharma" required />
+               placeholder="e.g. Rohan Sharma" />
 
         <label class="modal-label" for="visitorPhoneInput"
                data-en="Mobile / WhatsApp Number *"
@@ -869,14 +937,25 @@
         <div class="phone-row">
           <span class="phone-prefix">+91</span>
           <input id="visitorPhoneInput" class="modal-input" type="tel" inputmode="numeric" maxlength="10"
-                 autocomplete="tel-national" placeholder="9876543210" required />
+                 autocomplete="tel-national" placeholder="9876543210" />
         </div>
 
         <label class="modal-label" for="visitorCityInput"
                data-en="Full City / District / Address *"
                data-hi="शहर / जिला / पूरा पता *">Full City / District / Address *</label>
         <input id="visitorCityInput" class="modal-input" type="text" maxlength="120" autocomplete="street-address"
-               placeholder="e.g. Vigyan Nagar, Kota, Rajasthan" required />
+               placeholder="e.g. Vigyan Nagar, Kota, Rajasthan" />
+
+        <label class="modal-label" for="visitorEmailInput"
+               data-en="Email ID (Optional — Admin / Support Updates)"
+               data-hi="ईमेल आईडी (वैकल्पिक — एडमिन / सपोर्ट अपडेट)">Email ID (Optional — Admin / Support Updates)</label>
+        <input id="visitorEmailInput" class="modal-input" type="email" maxlength="120" autocomplete="email"
+               placeholder="you@gmail.com (optional)" />
+        <p class="modal-helper"
+           data-en="Admin? Enter only your Admin Email ID and tap Save &amp; Continue to bypass without being counted as a student."
+           data-hi="एडमिन हैं? सिर्फ अपनी एडमिन ईमेल आईडी भरकर Save &amp; Continue दबाएं — आप स्टूडेंट में काउंट नहीं होंगे।">
+          Admin? Enter only your Admin Email ID and tap Save &amp; Continue to bypass without being counted as a student.
+        </p>
 
         <p id="contactModalError" class="modal-error"></p>
         <p id="contactModalSuccess" class="modal-success"
@@ -905,7 +984,9 @@
       var STORAGE_KEY = "prof_neet_lang";
       var VISITOR_KEY = "prof_neet_vid";
       var TOUR_SEEN_KEY = "prof_neet_tour_seen_v1";
+      var ADMIN_MODE_KEY = "prof_neet_admin_mode_v1";
       var TELEMETRY_URL = "https://payment-backend.akashsisodiya982.workers.dev/telemetry/event";
+      var ADMIN_CHECK_URL = "https://payment-backend.akashsisodiya982.workers.dev/telemetry/admin-check";
 
       var toggleBtn = document.getElementById("langToggle");
       var waLink = document.getElementById("waLink");
@@ -943,8 +1024,32 @@
         }
       })();
 
+      function isAdminMode() {
+        try {
+          return localStorage.getItem(ADMIN_MODE_KEY) === "1";
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function verifyAdminEmailOnServer(emailCandidate) {
+        return fetch(ADMIN_CHECK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: emailCandidate, visitorId: visitorId })
+        }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            return { ok: Boolean(res.ok && data && data.ok === true), isAdmin: Boolean(data && data.isAdmin === true), data: data };
+          });
+        }).catch(function () {
+          return { ok: false, isAdmin: false, networkError: true };
+        });
+      }
+
       function trackEvent(screen, action, unpaidReason, extra) {
-        if (IS_PREVIEW_BOT) return Promise.resolve({ ok: false, skipped: true });
+        if (IS_PREVIEW_BOT || isAdminMode()) {
+          return Promise.resolve({ ok: true, skipped: true, isAdmin: isAdminMode() });
+        }
         try {
           var payload = {
             visitorId: visitorId,
@@ -958,6 +1063,7 @@
           if (extra && extra.phone) payload.phone = extra.phone;
           if (extra && extra.city) payload.city = extra.city;
           if (extra && extra.studentName) payload.studentName = extra.studentName;
+          if (extra && extra.contactEmail) payload.contactEmail = extra.contactEmail;
           return fetch(TELEMETRY_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1142,11 +1248,12 @@
         });
       }
 
-      // Mandatory Full Name + Mobile + Full Address Gate (applies to ALL new and existing visitors)
+      // Mandatory Full Name + Mobile + Full Address Gate (Optional Email ID; Admin bypasses & is excluded from stats)
       var CONTACT_REQUIRED_KEY = "prof_neet_contact_required_v3";
       var SAVED_PHONE_KEY = "prof_neet_saved_phone";
       var SAVED_CITY_KEY = "prof_neet_saved_city";
       var SAVED_NAME_KEY = "prof_neet_saved_name";
+      var SAVED_EMAIL_KEY = "prof_neet_saved_email";
       var contactOverlay = document.getElementById("contactModalOverlay");
       var contactClose = document.getElementById("contactModalClose");
       var contactSkip = document.getElementById("contactModalSkip");
@@ -1154,15 +1261,21 @@
       var contactNameInput = document.getElementById("visitorNameInput");
       var contactPhoneInput = document.getElementById("visitorPhoneInput");
       var contactCityInput = document.getElementById("visitorCityInput");
+      var contactEmailInput = document.getElementById("visitorEmailInput");
       var contactSubmitBtn = document.getElementById("contactModalSubmit");
       var contactError = document.getElementById("contactModalError");
       var contactSuccess = document.getElementById("contactModalSuccess");
       var openCallbackBtn = document.getElementById("openCallbackBtn");
+      var adminModeBar = document.getElementById("adminModeBar");
+      var adminTestFormBtn = document.getElementById("adminTestFormBtn");
+      var adminExitBtn = document.getElementById("adminExitBtn");
       var isMandatoryContact = false;
       var pricingObserverStarted = false;
       var presenceTimerStarted = false;
+      var EMAIL_SIMPLE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
       function needsMandatoryContact() {
+        if (isAdminMode()) return false;
         try {
           var done = localStorage.getItem(CONTACT_REQUIRED_KEY) === "1";
           var name = (localStorage.getItem(SAVED_NAME_KEY) || "").trim();
@@ -1174,14 +1287,39 @@
         }
       }
 
+      function syncAdminModeBar() {
+        if (!adminModeBar) return;
+        if (isAdminMode()) adminModeBar.classList.add("open");
+        else adminModeBar.classList.remove("open");
+      }
+
+      function activateAdminMode(isHindi) {
+        try {
+          localStorage.setItem(ADMIN_MODE_KEY, "1");
+          localStorage.removeItem(CONTACT_REQUIRED_KEY);
+          localStorage.removeItem(SAVED_PHONE_KEY);
+          localStorage.removeItem(SAVED_CITY_KEY);
+          localStorage.removeItem(SAVED_NAME_KEY);
+          localStorage.removeItem(SAVED_EMAIL_KEY);
+        } catch (e) {}
+        if (contactSuccess) {
+          contactSuccess.textContent = isHindi
+            ? "एडमिन वेरिफाई हो गया — आप स्टूडेंट गिनती में शामिल नहीं होंगे।"
+            : "Admin mode enabled — excluded from student stats.";
+          contactSuccess.style.display = "block";
+        }
+        syncAdminModeBar();
+        setTimeout(function () { unlockSiteAfterContact(); }, 450);
+      }
+
       function startPricingObserver() {
-        if (pricingObserverStarted || needsMandatoryContact()) return;
+        if (pricingObserverStarted || isAdminMode() || needsMandatoryContact()) return;
         var pricingEl = document.getElementById("pricing");
         if (pricingEl && "IntersectionObserver" in window) {
           pricingObserverStarted = true;
           var pricingSeen = false;
           var observer = new IntersectionObserver(function (entries) {
-            if (needsMandatoryContact()) return;
+            if (isAdminMode() || needsMandatoryContact()) return;
             if (!pricingSeen && entries[0] && entries[0].isIntersecting) {
               pricingSeen = true;
               trackEvent("Pricing", "Viewed ₹10 trial pricing");
@@ -1193,12 +1331,12 @@
       }
 
       function startPresenceHeartbeat() {
-        if (presenceTimerStarted || needsMandatoryContact()) return;
+        if (presenceTimerStarted || isAdminMode() || needsMandatoryContact()) return;
         presenceTimerStarted = true;
         trackEvent("Website Home", "Opened website");
         setInterval(function () {
           try {
-            if (document.visibilityState === "visible" && !needsMandatoryContact()) {
+            if (document.visibilityState === "visible" && !isAdminMode() && !needsMandatoryContact()) {
               trackEvent("Website Active", "Online on website");
             }
           } catch (e) {}
@@ -1216,6 +1354,7 @@
           if (contactPhoneInput && !contactPhoneInput.value) contactPhoneInput.value = localStorage.getItem(SAVED_PHONE_KEY) || "";
           if (contactCityInput && !contactCityInput.value) contactCityInput.value = localStorage.getItem(SAVED_CITY_KEY) || "";
           if (contactNameInput && !contactNameInput.value) contactNameInput.value = localStorage.getItem(SAVED_NAME_KEY) || "";
+          if (contactEmailInput && !contactEmailInput.value) contactEmailInput.value = localStorage.getItem(SAVED_EMAIL_KEY) || "";
         } catch (e) {}
         if (isMandatoryContact) {
           document.body.classList.add("gate-locked");
@@ -1234,13 +1373,16 @@
 
       function unlockSiteAfterContact() {
         closeContactModal(true);
-        try {
-          if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar) {
-            welcomeBar.classList.add("open");
-          }
-        } catch (e) {}
-        startPricingObserver();
-        startPresenceHeartbeat();
+        syncAdminModeBar();
+        if (!isAdminMode()) {
+          try {
+            if (!localStorage.getItem(TOUR_SEEN_KEY) && welcomeBar) {
+              welcomeBar.classList.add("open");
+            }
+          } catch (e) {}
+          startPricingObserver();
+          startPresenceHeartbeat();
+        }
       }
 
       function guardMandatoryAction(ev) {
@@ -1253,6 +1395,30 @@
           return false;
         }
         return true;
+      }
+
+      if (adminTestFormBtn) {
+        adminTestFormBtn.addEventListener("click", function () {
+          openContactModal(false);
+        });
+      }
+      if (adminExitBtn) {
+        adminExitBtn.addEventListener("click", function () {
+          try {
+            localStorage.removeItem(ADMIN_MODE_KEY);
+            localStorage.removeItem(CONTACT_REQUIRED_KEY);
+            localStorage.removeItem(SAVED_PHONE_KEY);
+            localStorage.removeItem(SAVED_CITY_KEY);
+            localStorage.removeItem(SAVED_NAME_KEY);
+            localStorage.removeItem(SAVED_EMAIL_KEY);
+          } catch (e) {}
+          if (contactNameInput) contactNameInput.value = "";
+          if (contactPhoneInput) contactPhoneInput.value = "";
+          if (contactCityInput) contactCityInput.value = "";
+          if (contactEmailInput) contactEmailInput.value = "";
+          syncAdminModeBar();
+          openContactModal(true);
+        });
       }
 
       var dlBtn = document.getElementById("heroDownloadBtn");
@@ -1326,6 +1492,37 @@
           var visitorName = (contactNameInput && contactNameInput.value ? contactNameInput.value : "").trim();
           var digits = (contactPhoneInput && contactPhoneInput.value ? contactPhoneInput.value : "").replace(/\D/g, "");
           var city = (contactCityInput && contactCityInput.value ? contactCityInput.value : "").trim();
+          var optionalEmail = (contactEmailInput && contactEmailInput.value ? contactEmailInput.value : "").trim().toLowerCase();
+
+          var hasValidStudentFields = visitorName.length >= 2 && /^[6-9]\d{9}$/.test(digits) && city.length >= 5;
+
+          if (!hasValidStudentFields && optionalEmail && EMAIL_SIMPLE_RE.test(optionalEmail)) {
+            if (contactError) contactError.style.display = "none";
+            if (contactSubmitBtn) {
+              contactSubmitBtn.disabled = true;
+              contactSubmitBtn.textContent = isHindi ? "जांच हो रही है..." : "Checking...";
+            }
+            verifyAdminEmailOnServer(optionalEmail).then(function (checkRes) {
+              if (contactSubmitBtn) {
+                contactSubmitBtn.disabled = false;
+                contactSubmitBtn.textContent = isHindi ? "सेव करके आगे बढ़ें" : "Save & Continue";
+              }
+              if (checkRes.ok && checkRes.isAdmin) {
+                activateAdminMode(isHindi);
+                return;
+              }
+              if (contactError) {
+                contactError.textContent = checkRes.networkError
+                  ? (isHindi ? "नेटवर्क समस्या — कृपया दोबारा प्रयास करें।" : "Network error — please try again.")
+                  : (isHindi
+                      ? "आगे बढ़ने के लिए कृपया पूरा नाम, 10 अंकों का मोबाइल नंबर और पूरा पता भरें।"
+                      : "Please fill Full Name, 10-digit Mobile, and Full Address to continue.");
+                contactError.style.display = "block";
+              }
+            });
+            return;
+          }
+
           if (visitorName.length < 2) {
             if (contactError) {
               contactError.textContent = isHindi
@@ -1353,6 +1550,15 @@
             }
             return;
           }
+          if (optionalEmail && !EMAIL_SIMPLE_RE.test(optionalEmail)) {
+            if (contactError) {
+              contactError.textContent = isHindi
+                ? "कृपया सही ईमेल आईडी दर्ज करें या इसे खाली छोड़ दें।"
+                : "Please enter a valid email address or leave Email ID blank.";
+              contactError.style.display = "block";
+            }
+            return;
+          }
           if (contactError) contactError.style.display = "none";
           if (contactSubmitBtn) {
             contactSubmitBtn.disabled = true;
@@ -1361,7 +1567,8 @@
           trackEvent("Website Contact Gate", "Submitted required name, mobile & address", "", {
             phone: digits,
             city: city,
-            studentName: visitorName
+            studentName: visitorName,
+            contactEmail: optionalEmail
           }).then(function (result) {
             if (!result || !result.ok) {
               if (contactSubmitBtn) {
@@ -1376,23 +1583,46 @@
               }
               return;
             }
-            if (contactSuccess) contactSuccess.style.display = "block";
+            if (contactSubmitBtn) {
+              contactSubmitBtn.disabled = false;
+              contactSubmitBtn.textContent = isHindi ? "सेव करके आगे बढ़ें" : "Save & Continue";
+            }
+            if (result.data && result.data.isAdmin === true) {
+              activateAdminMode(isHindi);
+              return;
+            }
+            if (contactSuccess) {
+              contactSuccess.textContent = isHindi
+                ? "धन्यवाद! जानकारी सेव हो गई — अब आगे बढ़ रहे हैं।"
+                : "Thank you! Details saved — continuing now.";
+              contactSuccess.style.display = "block";
+            }
             try {
               localStorage.setItem(CONTACT_REQUIRED_KEY, "1");
               localStorage.setItem(SAVED_PHONE_KEY, digits);
               localStorage.setItem(SAVED_CITY_KEY, city);
               localStorage.setItem(SAVED_NAME_KEY, visitorName);
+              if (optionalEmail) localStorage.setItem(SAVED_EMAIL_KEY, optionalEmail);
+              else localStorage.removeItem(SAVED_EMAIL_KEY);
             } catch (e) {}
-            if (contactSubmitBtn) {
-              contactSubmitBtn.disabled = false;
-              contactSubmitBtn.textContent = isHindi ? "सेव करके आगे बढ़ें" : "Save & Continue";
-            }
             setTimeout(function () { unlockSiteAfterContact(); }, 500);
           });
         });
       }
 
-      if (needsMandatoryContact()) {
+      // Allow admin to force-preview the form anytime via ?showform=1
+      var forceFormParam = false;
+      try {
+        forceFormParam = /[?&]showform=1(&|$)/.test(window.location.search || "");
+      } catch (e) {}
+
+      if (forceFormParam) {
+        try {
+          localStorage.removeItem(ADMIN_MODE_KEY);
+          localStorage.removeItem(CONTACT_REQUIRED_KEY);
+        } catch (e) {}
+        openContactModal(true);
+      } else if (needsMandatoryContact()) {
         openContactModal(true);
       } else {
         unlockSiteAfterContact();

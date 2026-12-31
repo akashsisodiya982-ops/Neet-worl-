@@ -50,6 +50,10 @@ export async function handleTelemetryOrAdmin(request, env, ctx, path, helpers) {
     return handleActivityEvent(request, env, jsonResponse, readBodyLimited);
   }
 
+  if (request.method === "POST" && path === "/telemetry/admin-check") {
+    return handleAdminEmailCheck(request, env, jsonResponse, readBodyLimited);
+  }
+
   if (request.method === "POST" && path === "/telemetry/issue") {
     return handleReportIssue(request, env, ctx, jsonResponse, readBodyLimited);
   }
@@ -163,10 +167,14 @@ async function handleUserHeartbeat(request, env, jsonResponse, readBodyLimited) 
   }
 
   if (isAdminEmail(email)) {
+    const rawLinked = typeof body?.linkedVisitorId === "string" ? body.linkedVisitorId.trim() : "";
     if (typeof env.SUBSCRIPTIONS.delete === "function") {
       await env.SUBSCRIPTIONS.delete(`user:${email}`);
+      if (VISITOR_ID_RE.test(rawLinked)) {
+        await env.SUBSCRIPTIONS.delete(`visitor:${rawLinked}`);
+      }
     }
-    return jsonResponse({ ok: true, ignored: "admin", blocked: false, hasPhone: true, hasCity: true, hasName: true }, 200);
+    return jsonResponse({ ok: true, ignored: "admin", isAdmin: true, blocked: false, hasPhone: true, hasCity: true, hasName: true }, 200);
   }
 
   const rawSource = String(body?.source || "").trim().toLowerCase();
@@ -290,11 +298,21 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
     verifiedAuth = authRes;
   }
 
-  if (email && isAdminEmail(email)) {
+  const contactEmail = normalizeEmail(body?.contactEmail || body?.optionalEmail);
+  if ((email && isAdminEmail(email)) || (contactEmail && isAdminEmail(contactEmail))) {
     if (typeof env.SUBSCRIPTIONS.delete === "function") {
-      await env.SUBSCRIPTIONS.delete(`user:${email}`);
+      if (email) await env.SUBSCRIPTIONS.delete(`user:${email}`);
+      if (contactEmail) await env.SUBSCRIPTIONS.delete(`user:${contactEmail}`);
+      if (visitorId) await env.SUBSCRIPTIONS.delete(`visitor:${visitorId}`);
+      const rawLinked = typeof body?.linkedVisitorId === "string" ? body.linkedVisitorId.trim() : "";
+      if (VISITOR_ID_RE.test(rawLinked)) {
+        await env.SUBSCRIPTIONS.delete(`visitor:${rawLinked}`);
+      }
     }
-    return jsonResponse({ ok: true, ignored: "admin", phoneSaved: false, citySaved: false }, 200);
+    return jsonResponse(
+      { ok: true, ignored: "admin", isAdmin: true, adminExcluded: true, phoneSaved: false, citySaved: false },
+      200
+    );
   }
 
   const screen = cleanString(body?.screen, 60);
@@ -394,6 +412,7 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
       ? now
       : Number(existing?.phoneCapturedAtMs || mergedVisitor?.phoneCapturedAtMs || 0),
     city: city || existing?.city || mergedVisitor?.city || "",
+    contactEmail: contactEmail || existing?.contactEmail || mergedVisitor?.contactEmail || "",
     paywallViews:
       Number(existing?.paywallViews || 0) +
       Number(mergedVisitor?.paywallViews || 0) +
@@ -417,10 +436,47 @@ async function handleActivityEvent(request, env, jsonResponse, readBodyLimited) 
   return jsonResponse(
     {
       ok: true,
+      isAdmin: false,
       platform,
       keyType: email ? "user" : "visitor",
       phoneSaved: Boolean(normalizedPhone),
       citySaved: Boolean(city),
+      emailSaved: Boolean(contactEmail),
+    },
+    200
+  );
+}
+
+async function handleAdminEmailCheck(request, env, jsonResponse, readBodyLimited) {
+  if (!env || !env.SUBSCRIPTIONS) {
+    return jsonResponse({ ok: false, error: "Storage unavailable" }, 500);
+  }
+  const raw = await readBodyLimited(request, MAX_BODY_BYTES);
+  if (raw === null) return jsonResponse({ ok: false, error: "Payload too large" }, 413);
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+  }
+  const email = normalizeEmail(body?.email);
+  if (!email) {
+    return jsonResponse({ ok: false, error: "Enter a valid email address." }, 400);
+  }
+  const rawVisitor = typeof body?.visitorId === "string" ? body.visitorId.trim() : "";
+  const visitorId = VISITOR_ID_RE.test(rawVisitor) ? rawVisitor : "";
+  const isAdmin = isAdminEmail(email);
+
+  if (isAdmin && typeof env.SUBSCRIPTIONS.delete === "function") {
+    await env.SUBSCRIPTIONS.delete(`user:${email}`);
+    if (visitorId) await env.SUBSCRIPTIONS.delete(`visitor:${visitorId}`);
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      isAdmin,
+      adminExcluded: isAdmin,
     },
     200
   );
@@ -841,8 +897,10 @@ async function handleAdminSummary(env, jsonResponse) {
           ? `App Visitor #${item.id.slice(-4).toUpperCase()}`
           : `Website Visitor #${item.id.slice(-4).toUpperCase()}`;
 
+    if (isAdminEmail(d.email) || isAdminEmail(d.contactEmail)) continue;
     anonVisitors.push({
       email: `visitor:${item.id}`,
+      contactEmail: d.contactEmail || "",
       displayName: cleanedDisplayName,
       source: d.source || (isAppOnly ? "unknown" : "website"),
       appVersion: d.appVersion || (isAppOnly ? "App" : "Web"),
@@ -883,7 +941,7 @@ async function handleAdminSummary(env, jsonResponse) {
   }
 
   const allUsers = [...userMap.values(), ...anonVisitors]
-    .filter((u) => !isAdminEmail(u.email))
+    .filter((u) => !isAdminEmail(u.email) && !isAdminEmail(u.contactEmail || ""))
     .sort((a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0));
 
   let verifiedTrialActiveCount = 0;
@@ -1112,6 +1170,7 @@ async function handleAdminSummary(env, jsonResponse) {
         phone: u.phone || "",
         phoneCapturedAtMs: Number(u.phoneCapturedAtMs || 0),
         city: u.city || "",
+        contactEmail: u.contactEmail || "",
         checkoutAttempts: u.checkoutAttempts,
         paywallViews: u.paywallViews,
         isAnonymousVisitor: u.isAnonymousVisitor,

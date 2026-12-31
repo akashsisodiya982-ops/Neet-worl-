@@ -1290,6 +1290,7 @@ object AdminMonitor {
                             phone = o.optString("phone"),
                             phoneCapturedAtMs = o.optLong("phoneCapturedAtMs", 0L),
                             city = o.optString("city"),
+                            contactEmail = o.optString("contactEmail"),
                             checkoutAttempts = o.optInt("checkoutAttempts", 0),
                             paywallViews = o.optInt("paywallViews", 0),
                             isAnonymousVisitor = o.optBoolean("isAnonymousVisitor", false),

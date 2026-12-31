@@ -1812,6 +1812,14 @@ private fun UserAdminCard(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
+                        if (user.contactEmail.isNotBlank()) {
+                            Text(
+                                text = "Email: ${user.contactEmail}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),

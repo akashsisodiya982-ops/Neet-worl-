@@ -1641,6 +1641,119 @@ test("Admin classifies web form drop-offs vs real leads, computes liveStatusLabe
   assert.ok(await env.SUBSCRIPTIONS.get("visitor:web_real01", "json"));
 });
 
+test("Admin email bypass (/telemetry/admin-check and contactEmail) excludes admin from student stats and removes old visitor record", async () => {
+  const env = makeEnv();
+  const { handleAdminSummary } = await import("./admin.js");
+  const json = (payload, status = 200) => new Response(JSON.stringify(payload), { status });
+
+  // Pre-existing anonymous visitor from admin browser
+  await env.SUBSCRIPTIONS.put(
+    "visitor:web_admin_old",
+    JSON.stringify({
+      visitorId: "web_admin_old",
+      lastPlatform: "WEB",
+      platforms: ["WEB"],
+      lastScreen: "Pricing",
+      firstSeenMs: Date.now(),
+      lastSeenMs: Date.now(),
+    })
+  );
+
+  // Non-admin email check returns false
+  const normalCheckRes = await worker.fetch(
+    new Request("https://verify.example/telemetry/admin-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "student@example.com", visitorId: "web_admin_old" }),
+    }),
+    env
+  );
+  assert.equal(normalCheckRes.status, 200);
+  const normalCheck = await normalCheckRes.json();
+  assert.equal(normalCheck.isAdmin, false);
+  assert.ok(await env.SUBSCRIPTIONS.get("visitor:web_admin_old", "json"));
+
+  // Admin email check returns true, deletes old visitor record, and does not leak email in JSON
+  const adminCheckRes = await worker.fetch(
+    new Request("https://verify.example/telemetry/admin-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "akashsisodiya982@gmail.com", visitorId: "web_admin_old" }),
+    }),
+    env
+  );
+  assert.equal(adminCheckRes.status, 200);
+  const adminCheckText = await adminCheckRes.text();
+  assert.equal(adminCheckText.includes("akashsisodiya982"), false);
+  const adminCheck = JSON.parse(adminCheckText);
+  assert.equal(adminCheck.isAdmin, true);
+  assert.equal(adminCheck.adminExcluded, true);
+  assert.equal(await env.SUBSCRIPTIONS.get("visitor:web_admin_old", "json"), null);
+
+  // Full form submit carrying admin contactEmail is never stored as student
+  const adminGateRes = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "web_admin_gate",
+        platform: "WEB",
+        screen: "Website Contact Gate",
+        action: "Submitted required name, mobile & address",
+        studentName: "Admin Owner",
+        phone: "9876543210",
+        city: "Kota, Rajasthan",
+        contactEmail: "akashsisodiya982@gmail.com",
+      }),
+    }),
+    env
+  );
+  assert.equal(adminGateRes.status, 200);
+  assert.equal((await adminGateRes.json()).isAdmin, true);
+  assert.equal(await env.SUBSCRIPTIONS.get("visitor:web_admin_gate", "json"), null);
+
+  // Normal student form submit with optional contactEmail saves cleanly
+  const studentGateRes = await worker.fetch(
+    new Request("https://verify.example/telemetry/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: "web_student_email",
+        platform: "WEB",
+        screen: "Website Contact Gate",
+        action: "Submitted required name, mobile & address",
+        studentName: "Priya Verma",
+        phone: "9876543211",
+        city: "Jaipur, Rajasthan",
+        contactEmail: "priya.neet@example.com",
+      }),
+    }),
+    env
+  );
+  assert.equal(studentGateRes.status, 200);
+  const studentGateJson = await studentGateRes.json();
+  assert.equal(studentGateJson.isAdmin, false);
+  assert.equal(studentGateJson.emailSaved, true);
+
+  // Legacy visitor with admin contactEmail is excluded from summary
+  await env.SUBSCRIPTIONS.put(
+    "visitor:web_legacy_admin",
+    JSON.stringify({
+      visitorId: "web_legacy_admin",
+      lastPlatform: "WEB",
+      platforms: ["WEB"],
+      contactEmail: "akashsisodiya982@gmail.com",
+      firstSeenMs: Date.now(),
+      lastSeenMs: Date.now(),
+    })
+  );
+
+  const summary = await (await handleAdminSummary(env, json)).json();
+  assert.equal(summary.stats.totalUsers, 1);
+  assert.equal(summary.users[0].contactEmail, "priya.neet@example.com");
+});
+
+
 
 
 
