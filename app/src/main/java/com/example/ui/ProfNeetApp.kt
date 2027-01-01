@@ -259,6 +259,8 @@ fun ProfNeetApp() {
     var showTrapDrills by remember { mutableStateOf(false) }
     var focusVivaInitialTab by remember { mutableStateOf<Int?>(null) }
     var showWeeklyReport by remember { mutableStateOf(false) }
+    var showCustomTopicTest by remember { mutableStateOf(false) }
+    val customTopicTestStore = remember(context) { com.example.data.CustomTopicTestStore(context) }
 
     var showLoginPreview by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
@@ -806,6 +808,7 @@ fun ProfNeetApp() {
                             onOpenTrapDrills = { showTrapDrills = true },
                             onOpenFocusVivaPhoto = { tab -> focusVivaInitialTab = tab },
                             onOpenWeeklyReport = { showWeeklyReport = true },
+                            onOpenCustomTopicTest = { showCustomTopicTest = true },
                         )
 
                         MainTab.BOOKS -> {
@@ -1589,6 +1592,15 @@ fun ProfNeetApp() {
             discipline = disciplineSettings,
             onUpdateDiscipline = coachingStore::updateDisciplineSettings,
             onDismiss = { showWeeklyReport = false },
+        )
+    }
+
+    if (showCustomTopicTest) {
+        com.example.ui.components.CustomTopicTestSheet(
+            store = customTopicTestStore,
+            activeLanguage = activeLanguage,
+            onAddMistake = { m -> coachingStore.addMistake(m) },
+            onDismiss = { showCustomTopicTest = false },
         )
     }
 }

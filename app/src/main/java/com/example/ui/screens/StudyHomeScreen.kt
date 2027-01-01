@@ -129,6 +129,7 @@ fun StudyHomeScreen(
     onOpenTrapDrills: () -> Unit = {},
     onOpenFocusVivaPhoto: (Int) -> Unit = {},
     onOpenWeeklyReport: () -> Unit = {},
+    onOpenCustomTopicTest: () -> Unit = {},
 ) {
     var selectedSubject by remember { mutableStateOf(NeetSubject.GENERAL) }
     val filteredChapters = remember(selectedSubject) {
@@ -484,11 +485,58 @@ fun StudyHomeScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (isHindi) "सेलेक्शन कोचिंग सुइट (6 टूल्स)" else "Selection Coaching Suite",
+                        text = if (isHindi) "सेलेक्शन कोचिंग सुइट" else "Selection Coaching Suite",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
+                    Surface(
+                        onClick = onOpenCustomTopicTest,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_custom_topic_test_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isHindi) "कस्टम बल्क टॉपिक टेस्ट (10–50 Qs)" else "Custom Bulk Topic Test (10–50 Qs)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = if (isHindi) "सब्जेक्ट, क्लास, चैप्टर, माइक्रो-टॉपिक व AIIMS+ लेवल चुनें"
+                                    else "Pick Subject, Class, Chapter, Micro-Topic & AIIMS+ Level",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "Open Custom Bulk Topic Test",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         QuickActionCard(
                             title = if (isHindi) "मास्टर प्लानर" else "Master Planner",
