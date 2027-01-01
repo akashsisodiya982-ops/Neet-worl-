@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://akashsisodiya982-ops.github.io/Neet-worl-/sitemap.xml
